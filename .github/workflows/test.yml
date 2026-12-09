@@ -19,7 +19,7 @@ jobs:
   shell:
     # The full shared matrix exercises the same Bash implementation and common
     # Unix tools on Linux, macOS, and Termux.
-    uses: cgraf78/actions/.github/workflows/shell-ci.yml@e9c539904ca43843e65f36b8b8d729db21007cd5
+    uses: cgraf78/actions/.github/workflows/shell-ci.yml@e470913149f423b4a0211fac3e5cd2b1331d9b5f
     with:
       matrix-set: full
       profiles: base
@@ -45,4 +45,4 @@ jobs:
       # GitHub resolves literal `uses:` refs before a job can read repository
       # files, so the lock cannot be interpolated. This gate verifies every
       # unavoidable reusable-workflow ref matches the reviewed dependency pin.
-      - uses: cgraf78/actions/.github/actions/verify-consumer-sync@e9c539904ca43843e65f36b8b8d729db21007cd5
+      - uses: cgraf78/actions/.github/actions/verify-consumer-sync@e470913149f423b4a0211fac3e5cd2b1331d9b5f
