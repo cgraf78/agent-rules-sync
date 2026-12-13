@@ -428,9 +428,9 @@ for agent in "${_AGENT_RULES_KNOWN_AGENTS[@]}"; do
   _assert_exit "agreement: installed expansion syncs with $agent present" 0 "$?"
   agree_target=$(HOME="$agree_home" XDG_CONFIG_HOME="$agree_config" \
     _agent_rules_builtin_target "$agent") || {
-    _fail "agreement: builtin target resolves for $agent"
-    continue
-  }
+      _fail "agreement: builtin target resolves for $agent"
+      continue
+    }
   _assert_file_exists "agreement: installed expansion publishes $agent" "$agree_target"
   rm -f "$agree_manifest" "$agree_state/agent-rules-sync/targets-v1"
   HOME="$agree_home" XDG_CONFIG_HOME="$agree_config" \
