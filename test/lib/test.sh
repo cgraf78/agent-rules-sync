@@ -106,9 +106,9 @@ _assert_mode() {
 
 _AGENT_RULES_TEST_ROOT=$(mktemp -d \
   "${TMPDIR:-/tmp}/agent-rules-sync-test.XXXXXXXX") || {
-  printf 'agent-rules-sync test: could not create temporary root\n' >&2
-  exit 1
-}
+    printf 'agent-rules-sync test: could not create temporary root\n' >&2
+    exit 1
+  }
 case "$_AGENT_RULES_TEST_ROOT" in
   "${TMPDIR:-/tmp}"/agent-rules-sync-test.*) ;;
   *)
