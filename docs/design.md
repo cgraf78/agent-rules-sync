@@ -8,8 +8,8 @@ configuration managers:
 - strict versioned-manifest parsing and source-metadata validation;
 - authoritative rule and playbook order, playbook route rendering, and the
   exactly-once index contract;
-- Claude, Codex, Gemini, OpenCode, Muse, Grok, installed-agent, and absolute
-  custom-file target expansion;
+- Claude, Codex, Gemini, OpenCode, Muse, Grok, Pi, installed-agent, and
+  absolute custom-file target expansion;
 - managed-block publication, permissions, idempotence, durable target state,
   stale cleanup, and uninstall; and
 - conservative takeover of the exact historical dot publisher artifacts.
@@ -72,10 +72,10 @@ files only and never recursively deletes an untrusted `mktemp` result.
 Pruning the last text from a built-in target also removes its directory when
 that is empty, is not a link, and has mode `0700`. No creation record exists:
 these conditions select the directories the provider makes, and they also clean
-up after versions that never removed one. Grok's outer directory has the caller's
-umask, so there only emptiness counts. The remaining error is removing an empty
-agent directory somebody else made, which loses nothing; a link that pointed to
-it is followed again at the next publication.
+up after versions that never removed one. The outer directory of Grok and of Pi
+has the caller's umask, so there only emptiness counts. The remaining error is
+removing an empty agent directory somebody else made, which loses nothing; a
+link that pointed to it is followed again at the next publication.
 Custom targets are excluded because their directories belong to the consumer.
 
 ## Read-only drift check

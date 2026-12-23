@@ -175,6 +175,12 @@ _agent_rules_builtin_target() {
       home=$(_agent_rules_home) || return 1
       printf '%s/.grok/rules/agent-rules.md\n' "$home"
       ;;
+    pi)
+      # Pi's default directory. One moved by PI_CODING_AGENT_DIR belongs to a
+      # single run of Pi, so it needs a `target-file` record.
+      home=$(_agent_rules_home) || return 1
+      printf '%s/.pi/agent/AGENTS.md\n' "$home"
+      ;;
     *)
       _agent_rules_error "unsupported target: $agent"
       return 1
@@ -186,10 +192,8 @@ _agent_rules_validate_runtime_paths() {
   agent_rules_default_manifest >/dev/null || return 1
   _agent_rules_state_file >/dev/null || return 1
   _agent_rules_legacy_cache_v3 >/dev/null || return 1
-  _agent_rules_builtin_target claude >/dev/null || return 1
-  _agent_rules_builtin_target codex >/dev/null || return 1
-  _agent_rules_builtin_target gemini >/dev/null || return 1
-  _agent_rules_builtin_target opencode >/dev/null || return 1
-  _agent_rules_builtin_target muse >/dev/null || return 1
-  _agent_rules_builtin_target grok >/dev/null || return 1
+  local agent
+  for agent in "${_AGENT_RULES_KNOWN_AGENTS[@]}"; do
+    _agent_rules_builtin_target "$agent" >/dev/null || return 1
+  done
 }

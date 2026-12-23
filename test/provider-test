@@ -68,6 +68,7 @@ target	gemini
 target	opencode
 target	muse
 target	grok
+target	pi
 target-file	$custom
 EOF
 
@@ -83,6 +84,7 @@ for target in \
   "$config/opencode/AGENTS.md" \
   "$config/muse/AGENTS.md" \
   "$home/.grok/rules/agent-rules.md" \
+  "$home/.pi/agent/AGENTS.md" \
   "$custom"; do
   _assert_file_exists "targets: publishes $target" "$target"
 done
@@ -94,6 +96,7 @@ for target in \
   "$config/opencode/AGENTS.md" \
   "$config/muse/AGENTS.md" \
   "$home/.grok/rules/agent-rules.md" \
+  "$home/.pi/agent/AGENTS.md" \
   "$custom"; do
   _assert_file_content "targets: shares one rendered artifact with $target" \
     "$generated" "$target"
@@ -200,7 +203,7 @@ installed_state="$installed_work/state"
 installed_bin="$installed_work/bin"
 installed_manifest="$installed_work/installed.tsv"
 mkdir -p "$installed_home" "$installed_bin"
-for command in codex gemini grok muse future-agent; do
+for command in codex gemini grok muse pi future-agent; do
   cat >"$installed_bin/$command" <<'EOF'
 #!/usr/bin/env bash
 exit 0
@@ -229,6 +232,8 @@ _assert_file_exists "installed targets: discovers Muse" \
   "$installed_config/muse/AGENTS.md"
 _assert_file_exists "installed targets: discovers Grok" \
   "$installed_home/.grok/rules/agent-rules.md"
+_assert_file_exists "installed targets: discovers Pi" \
+  "$installed_home/.pi/agent/AGENTS.md"
 _assert_file_missing "installed targets: skips absent Claude" \
   "$installed_home/.claude/CLAUDE.md"
 _assert_file_missing "installed targets: unknown agents are not implicitly supported" \
