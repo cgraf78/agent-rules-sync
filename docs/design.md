@@ -66,8 +66,17 @@ on macOS, Linux, and Termux.
 Destination mode is `0600`, including mode-only repair when content is already
 current. A newly created immediate parent is `0700`, while an existing parent
 retains its owner-selected mode. Validated same-directory temporary files keep
-rename atomic on the destination filesystem; cleanup removes files only and
-never recursively deletes an untrusted `mktemp` result.
+rename atomic on the destination filesystem; temporary-file cleanup removes
+files only and never recursively deletes an untrusted `mktemp` result.
+
+Pruning the last text from a built-in target also removes its directory when
+that is empty, is not a link, and has mode `0700`. No creation record exists:
+these conditions select the directories the provider makes, and they also clean
+up after versions that never removed one. Grok's outer directory has the caller's
+umask, so there only emptiness counts. The remaining error is removing an empty
+agent directory somebody else made, which loses nothing; a link that pointed to
+it is followed again at the next publication.
+Custom targets are excluded because their directories belong to the consumer.
 
 ## Read-only drift check
 
