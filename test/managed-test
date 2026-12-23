@@ -86,11 +86,11 @@ _assert_file_exists "stale cleanup: publishes replacement target" \
 
 # The provider replaces a retired dot-managed block in place and consumes old
 # target state only after all selected outputs have been published.
-legacy_target="$home/.gemini/GEMINI.md"
+legacy_target="$home/.grok/rules/agent-rules.md"
 legacy_stale="$home/.config/opencode/AGENTS.md"
 mkdir -p "${legacy_target%/*}" "${legacy_stale%/*}" "$state/dot"
 cat >"$legacy_target" <<'EOF'
-local gemini note
+local grok note
 
 # dot-managed:agent-rules:aggregate begin
 # DO NOT EDIT: changes will be overwritten by dot update
@@ -113,14 +113,14 @@ version	agent-rules-sync-manifest-v1
 rule-root	$rules
 playbook-root	$playbooks
 rule	$rules/main.md
-target	gemini
+target	grok
 EOF
 HOME="$home" XDG_CONFIG_HOME="$config" XDG_STATE_HOME="$state" \
   "$cli" --manifest "$manifest" >/dev/null 2>"$work/takeover.err"
 _assert_exit "migration: dot-managed takeover succeeds" 0 "$?"
 legacy_text=$(<"$legacy_target")
 _assert_contains "migration: preserves unmanaged legacy-target text" \
-  "local gemini note" "$legacy_text"
+  "local grok note" "$legacy_text"
 _assert_contains "migration: installs provider marker" \
   "# agent-rules-sync:aggregate begin" "$legacy_text"
 _assert_not_contains "migration: removes retired marker" \
@@ -785,12 +785,12 @@ _assert_dir_exists() {
 }
 
 _dir_case created
-_dir_sync "$dir_home/.gemini/GEMINI.md" "$dir_home/.grok/rules/agent-rules.md" \
+_dir_sync "$dir_home/.claude/CLAUDE.md" "$dir_home/.grok/rules/agent-rules.md" \
   "$dir_home/.config/muse/AGENTS.md" "$dir_home/.pi/agent/AGENTS.md"
 _assert_exit "empty directories: setup sync succeeds" 0 "$?"
 _dir_sync
 _assert_exit "empty directories: deselecting succeeds" 0 "$?"
-_assert_path_missing "empty directories: removes the one it made" "$dir_home/.gemini"
+_assert_path_missing "empty directories: removes the one it made" "$dir_home/.claude"
 _assert_path_missing "empty directories: removes Grok's outer directory" "$dir_home/.grok"
 _assert_path_missing "empty directories: removes Pi's outer directory" "$dir_home/.pi"
 _assert_path_missing "empty directories: removes one below the config home" \
@@ -798,38 +798,38 @@ _assert_path_missing "empty directories: removes one below the config home" \
 _assert_dir_exists "empty directories: keeps the config home" "$dir_home/.config"
 
 _dir_case content
-_dir_sync "$dir_home/.gemini/GEMINI.md" "$dir_home/.grok/rules/agent-rules.md"
-printf 'kept\n' >"$dir_home/.gemini/settings.json"
+_dir_sync "$dir_home/.claude/CLAUDE.md" "$dir_home/.grok/rules/agent-rules.md"
+printf 'kept\n' >"$dir_home/.claude/settings.json"
 printf 'kept\n' >"$dir_home/.grok/config.toml"
 _dir_sync
 _assert_exit "empty directories: other content does not fail the sync" 0 "$?"
 _assert_path_missing "empty directories: file goes although others stay" \
-  "$dir_home/.gemini/GEMINI.md"
+  "$dir_home/.claude/CLAUDE.md"
 _assert_file_content "empty directories: a sibling file stays" kept \
-  "$dir_home/.gemini/settings.json"
+  "$dir_home/.claude/settings.json"
 _assert_path_missing "empty directories: inner directory goes" "$dir_home/.grok/rules"
 _assert_file_content "empty directories: outer directory content stays" kept \
   "$dir_home/.grok/config.toml"
 
 _dir_case owner
-mkdir -m 755 "$dir_home/.gemini"
-_dir_sync "$dir_home/.gemini/GEMINI.md" "$dir_home/custom/AGENTS.md"
+mkdir -m 755 "$dir_home/.claude"
+_dir_sync "$dir_home/.claude/CLAUDE.md" "$dir_home/custom/AGENTS.md"
 _dir_sync
-_assert_dir_exists "empty directories: keeps one with the owner's mode" "$dir_home/.gemini"
+_assert_dir_exists "empty directories: keeps one with the owner's mode" "$dir_home/.claude"
 _assert_dir_exists "empty directories: keeps a custom target's directory" "$dir_home/custom"
 
 # Removing a linked directory's destination would leave a dangling link, and
 # the next publication could not create its parent.
 _dir_case linked
 mkdir -m 700 "$dir_home/real"
-ln -s "$dir_home/real" "$dir_home/.gemini"
-_dir_sync "$dir_home/.gemini/GEMINI.md"
+ln -s "$dir_home/real" "$dir_home/.claude"
+_dir_sync "$dir_home/.claude/CLAUDE.md"
 _dir_sync
 _assert_dir_exists "empty directories: keeps a linked directory" "$dir_home/real"
-_dir_sync "$dir_home/.gemini/GEMINI.md"
+_dir_sync "$dir_home/.claude/CLAUDE.md"
 _assert_exit "empty directories: a linked target can be selected again" 0 "$?"
 _assert_file_exists "empty directories: a linked target is published again" \
-  "$dir_home/real/GEMINI.md"
+  "$dir_home/real/CLAUDE.md"
 
 _dir_case linked-home
 ln -s "$dir_home" "$work/dirs-linked-home/alias"
@@ -842,14 +842,14 @@ _assert_dir_exists "empty directories: keeps the home itself" "$dir_home/"
 # Only the directory of the removed built-in file may go: not another agent's
 # empty one, and not one that held a custom file.
 _dir_case unrelated
-mkdir -m 700 "$dir_home/.codex" "$dir_home/.gemini"
-_dir_sync "$dir_home/custom/AGENTS.md" "$dir_home/.gemini/OTHER.md"
+mkdir -m 700 "$dir_home/.codex" "$dir_home/.claude"
+_dir_sync "$dir_home/custom/AGENTS.md" "$dir_home/.claude/OTHER.md"
 _dir_sync
 _assert_dir_exists "empty directories: keeps another agent's" "$dir_home/.codex"
 _assert_dir_exists "empty directories: keeps one that held a custom file" \
-  "$dir_home/.gemini"
+  "$dir_home/.claude"
 _assert_path_missing "empty directories: the custom file is gone" \
-  "$dir_home/.gemini/OTHER.md"
+  "$dir_home/.claude/OTHER.md"
 
 # One agent's directory may be a link to another's, which can be removed.
 _dir_case shared
@@ -865,10 +865,10 @@ _assert_file_exists "empty directories: its destination is made again" \
   "$dir_home/.codex/AGENTS.md"
 
 _dir_case uninstall
-_dir_sync "$dir_home/.gemini/GEMINI.md"
+_dir_sync "$dir_home/.claude/CLAUDE.md"
 env -u XDG_CONFIG_HOME HOME="$dir_home" XDG_STATE_HOME="$dir_state" \
   "$cli" uninstall >/dev/null 2>"$work/dirs.err"
 _assert_exit "empty directories: uninstall succeeds" 0 "$?"
-_assert_path_missing "empty directories: uninstall removes them too" "$dir_home/.gemini"
+_assert_path_missing "empty directories: uninstall removes them too" "$dir_home/.claude"
 
 _test_summary
