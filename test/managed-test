@@ -741,4 +741,112 @@ HOME="$home" XDG_CONFIG_HOME="$config" XDG_STATE_HOME="$state" \
 _assert_exit "uninstall: succeeds without inventory for the Muse target" 0 "$?"
 _assert_path_missing "uninstall: removes provider-only Muse target" "$muse_target"
 
+# A target that is no longer selected must not leave an empty agent directory
+# behind. Each case uses its own home, so none sees another's leftovers.
+_dir_case() {
+  local name="$1"
+  dir_home="$work/dirs-$name/home"
+  dir_state="$work/dirs-$name/state"
+  dir_manifest="$work/dirs-$name/manifest.tsv"
+  mkdir -p "$dir_home"
+}
+_dir_sync() {
+  {
+    printf 'version\tagent-rules-sync-manifest-v1\nrule-root\t%s\n' "$rules"
+    printf 'playbook-root\t%s\nrule\t%s\n' "$playbooks" "$rules/main.md"
+    (($# == 0)) || printf 'target-file\t%s\n' "$@"
+  } >"$dir_manifest"
+  env -u XDG_CONFIG_HOME HOME="$dir_home" XDG_STATE_HOME="$dir_state" \
+    "$cli" --manifest "$dir_manifest" >/dev/null 2>"$work/dirs.err"
+}
+_assert_dir_exists() {
+  if [[ -d "$2" ]]; then _pass "$1"; else _fail "$1"; fi
+}
+
+_dir_case created
+_dir_sync "$dir_home/.gemini/GEMINI.md" "$dir_home/.grok/rules/agent-rules.md" \
+  "$dir_home/.config/muse/AGENTS.md"
+_assert_exit "empty directories: setup sync succeeds" 0 "$?"
+_dir_sync
+_assert_exit "empty directories: deselecting succeeds" 0 "$?"
+_assert_path_missing "empty directories: removes the one it made" "$dir_home/.gemini"
+_assert_path_missing "empty directories: removes Grok's outer directory" "$dir_home/.grok"
+_assert_path_missing "empty directories: removes one below the config home" \
+  "$dir_home/.config/muse"
+_assert_dir_exists "empty directories: keeps the config home" "$dir_home/.config"
+
+_dir_case content
+_dir_sync "$dir_home/.gemini/GEMINI.md" "$dir_home/.grok/rules/agent-rules.md"
+printf 'kept\n' >"$dir_home/.gemini/settings.json"
+printf 'kept\n' >"$dir_home/.grok/config.toml"
+_dir_sync
+_assert_exit "empty directories: other content does not fail the sync" 0 "$?"
+_assert_path_missing "empty directories: file goes although others stay" \
+  "$dir_home/.gemini/GEMINI.md"
+_assert_file_content "empty directories: a sibling file stays" kept \
+  "$dir_home/.gemini/settings.json"
+_assert_path_missing "empty directories: inner directory goes" "$dir_home/.grok/rules"
+_assert_file_content "empty directories: outer directory content stays" kept \
+  "$dir_home/.grok/config.toml"
+
+_dir_case owner
+mkdir -m 755 "$dir_home/.gemini"
+_dir_sync "$dir_home/.gemini/GEMINI.md" "$dir_home/custom/AGENTS.md"
+_dir_sync
+_assert_dir_exists "empty directories: keeps one with the owner's mode" "$dir_home/.gemini"
+_assert_dir_exists "empty directories: keeps a custom target's directory" "$dir_home/custom"
+
+# Removing a linked directory's destination would leave a dangling link, and
+# the next publication could not create its parent.
+_dir_case linked
+mkdir -m 700 "$dir_home/real"
+ln -s "$dir_home/real" "$dir_home/.gemini"
+_dir_sync "$dir_home/.gemini/GEMINI.md"
+_dir_sync
+_assert_dir_exists "empty directories: keeps a linked directory" "$dir_home/real"
+_dir_sync "$dir_home/.gemini/GEMINI.md"
+_assert_exit "empty directories: a linked target can be selected again" 0 "$?"
+_assert_file_exists "empty directories: a linked target is published again" \
+  "$dir_home/real/GEMINI.md"
+
+_dir_case linked-home
+ln -s "$dir_home" "$work/dirs-linked-home/alias"
+dir_home="$work/dirs-linked-home/alias"
+_dir_sync "$dir_home/.grok/rules/agent-rules.md"
+_dir_sync
+_assert_path_missing "empty directories: works through a linked home" "$dir_home/.grok"
+_assert_dir_exists "empty directories: keeps the home itself" "$dir_home/"
+
+# Only the directory of the removed built-in file may go: not another agent's
+# empty one, and not one that held a custom file.
+_dir_case unrelated
+mkdir -m 700 "$dir_home/.codex" "$dir_home/.gemini"
+_dir_sync "$dir_home/custom/AGENTS.md" "$dir_home/.gemini/OTHER.md"
+_dir_sync
+_assert_dir_exists "empty directories: keeps another agent's" "$dir_home/.codex"
+_assert_dir_exists "empty directories: keeps one that held a custom file" \
+  "$dir_home/.gemini"
+_assert_path_missing "empty directories: the custom file is gone" \
+  "$dir_home/.gemini/OTHER.md"
+
+# One agent's directory may be a link to another's, which can be removed.
+_dir_case shared
+mkdir -p "$dir_home/.config"
+_dir_sync "$dir_home/.codex/AGENTS.md"
+ln -s ../.codex "$dir_home/.config/muse"
+_dir_sync "$dir_home/.config/muse/AGENTS.md"
+_dir_sync
+_assert_path_missing "empty directories: removes a shared one" "$dir_home/.codex"
+_dir_sync "$dir_home/.config/muse/AGENTS.md"
+_assert_exit "empty directories: a dangling parent link does not fail" 0 "$?"
+_assert_file_exists "empty directories: its destination is made again" \
+  "$dir_home/.codex/AGENTS.md"
+
+_dir_case uninstall
+_dir_sync "$dir_home/.gemini/GEMINI.md"
+env -u XDG_CONFIG_HOME HOME="$dir_home" XDG_STATE_HOME="$dir_state" \
+  "$cli" uninstall >/dev/null 2>"$work/dirs.err"
+_assert_exit "empty directories: uninstall succeeds" 0 "$?"
+_assert_path_missing "empty directories: uninstall removes them too" "$dir_home/.gemini"
+
 _test_summary

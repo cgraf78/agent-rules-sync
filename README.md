@@ -261,8 +261,15 @@ identity, so moving a symlinked target parent does not strand the managed block
 at its old destination. The provider removes a destination file only when no
 unmanaged text remains.
 
+When that removes a built-in target's file, the provider also removes the
+directory it was in, if the directory is empty and still has the mode `0700`
+the provider gives a directory it creates. For Grok an empty `~/.grok` then
+goes too, whatever its mode. Directories that hold anything else, linked directories, and the
+directories of `target-file` paths that are not built-in targets stay.
+
 `uninstall` removes provider-owned blocks from recorded targets and known
-built-ins, then removes provider state. It does not delete manifests, source
+built-ins, with the same directory cleanup, then removes provider state. It does
+not delete manifests, source
 fragments, playbooks, unmanaged target text, or unrecorded custom files.
 
 Sync and uninstall atomically publish a symbolic link containing the owner's

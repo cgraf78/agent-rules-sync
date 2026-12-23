@@ -120,9 +120,18 @@ _agent_rules_managed_block() {
 }
 
 _agent_rules_prepare_target_parent() {
-  local target="$1" parent
+  local target="$1" parent link
   parent=${target%/*}
   [[ "$parent" != "$target" ]] || parent=.
+  # A link to another agent's directory dangles once that directory was
+  # removed as empty. `mkdir -p` rejects a dangling link, so make what it names.
+  if [[ -L "$parent" && ! -e "$parent" ]]; then
+    link=$(readlink "$parent") || return 1
+    case "$link" in
+      /*) parent="$link" ;;
+      *) parent="${parent%/*}/$link" ;;
+    esac
+  fi
   if [[ ! -d "$parent" ]]; then
     mkdir -p -- "$parent" || return 1
     chmod 700 "$parent" || return 1
@@ -173,6 +182,37 @@ _agent_rules_publish_target() {
   }
 }
 
+# Remove the directory a built-in target leaves empty, so a removed agent does
+# not keep an empty home. The caller has just deleted the file.
+#
+# There is no record of who made a directory, so the conditions narrow this to
+# one the provider made: it belongs to a built-in target, it still has the mode
+# _agent_rules_prepare_target_parent gives a new directory, and it is empty.
+# `rmdir` enforces the last one, even against a concurrent writer, and refuses
+# a linked directory, whose link would otherwise dangle. Failure is harmless.
+_agent_rules_remove_empty_target_dir() {
+  local target="$1" agent builtin directory parent home config
+  home=$(_agent_rules_home) || return 0
+  config=$(_agent_rules_config_home) || return 0
+  for agent in "${_AGENT_RULES_KNOWN_AGENTS[@]}"; do
+    builtin=$(_agent_rules_builtin_target "$agent") || continue
+    directory=${builtin%/*}
+    # Stored targets carry the resolved parent, so compare identity instead of
+    # spelling: HOME itself may be reached through a link.
+    [[ "$directory" -ef "${target%/*}" &&
+      "${builtin##*/}" == "${target##*/}" ]] || continue
+    [[ "$(_agent_rules_file_mode "$directory")" == 700 ]] || return 0
+    rmdir -- "$directory" 2>/dev/null || return 0
+    # Grok's file is one level deeper. `mkdir -p` made its home on the way,
+    # with the caller's umask, so only emptiness can be checked there.
+    parent=${directory%/*}
+    [[ "$parent" == "$home" || "$parent" == "$config" ]] ||
+      rmdir -- "$parent" 2>/dev/null
+    return 0
+  done
+  return 0
+}
+
 _agent_rules_prune_target() {
   local target="$1" current rest found
   [[ -e "$target" || -L "$target" ]] || return 0
@@ -199,6 +239,7 @@ _agent_rules_prune_target() {
     _agent_rules_write_private_file "$target" "$rest"$'\n' || return 1
   else
     rm -f -- "$target" || return 1
+    _agent_rules_remove_empty_target_dir "$target"
   fi
 }
 
