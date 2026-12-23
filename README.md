@@ -227,7 +227,9 @@ Explicit target IDs always publish their corresponding file:
 Grok's native home rules directory is `~/.grok/rules/`, so the published file
 is `agent-rules.md` inside that directory rather than a single `AGENTS.md`.
 A Pi started with `PI_CODING_AGENT_DIR` reads that directory instead; name its
-`AGENTS.md` with `target-file`.
+`AGENTS.md` with `target-file`. Pi loads one rules file per directory: an
+`AGENTS.override.md` there hides the published one, and the published one hides
+a `CLAUDE.md`.
 
 `target installed` expands only to those public built-ins whose commands
 are available on `PATH`. Explicit and installed targets can be combined;

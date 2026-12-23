@@ -215,7 +215,9 @@ _agent_rules_remove_empty_target_dir() {
 
 _agent_rules_prune_target() {
   local target="$1" current rest found
-  [[ -e "$target" || -L "$target" ]] || return 0
+  # A link that leads nowhere holds no block. The user may have linked one
+  # agent's file to another's, which has just been removed.
+  [[ -e "$target" ]] || return 0
   if [[ ! -f "$target" ]]; then
     _agent_rules_error "refusing to prune non-file target: $target"
     return 1

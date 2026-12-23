@@ -741,6 +741,27 @@ HOME="$home" XDG_CONFIG_HOME="$config" XDG_STATE_HOME="$state" \
 _assert_exit "uninstall: succeeds without inventory for the Muse target" 0 "$?"
 _assert_path_missing "uninstall: removes provider-only Muse target" "$muse_target"
 
+# A user can link one agent's file to another's. Uninstall removes the file, and
+# the link that is left holds nothing to prune.
+cat >"$manifest" <<EOF
+version	agent-rules-sync-manifest-v1
+rule-root	$rules
+playbook-root	$playbooks
+rule	$rules/main.md
+target	muse
+EOF
+mkdir -p "$home/.pi/agent"
+ln -s "$muse_target" "$home/.pi/agent/AGENTS.md"
+HOME="$home" XDG_CONFIG_HOME="$config" XDG_STATE_HOME="$state" \
+  "$cli" --manifest "$manifest" >/dev/null 2>&1
+HOME="$home" XDG_CONFIG_HOME="$config" XDG_STATE_HOME="$state" \
+  "$cli" uninstall >/dev/null 2>"$work/linked-uninstall.err"
+_assert_exit "uninstall: accepts a link to a file it has just removed" 0 "$?"
+_assert_path_missing "uninstall: removes the file behind the link" "$muse_target"
+_assert_file_missing "uninstall: removes the inventory with a link left" \
+  "$state/agent-rules-sync/targets-v1"
+rm -f "$home/.pi/agent/AGENTS.md"
+
 # A target that is no longer selected must not leave an empty agent directory
 # behind. Each case uses its own home, so none sees another's leftovers.
 _dir_case() {
