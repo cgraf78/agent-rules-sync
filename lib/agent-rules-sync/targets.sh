@@ -7,7 +7,7 @@ declare -A _AGENT_RULES_TARGET_PATH_SEEN=()
 # is the only list: to add an agent, extend it and give
 # `_agent_rules_builtin_target` the agent's file. The agreement test in
 # test/provider-test fails for an agent without one.
-_AGENT_RULES_KNOWN_AGENTS=(claude codex gemini opencode muse grok pi)
+_AGENT_RULES_KNOWN_AGENTS=(claude codex opencode muse grok pi)
 
 _agent_rules_known_agent() {
   local agent

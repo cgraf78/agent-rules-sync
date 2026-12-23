@@ -157,10 +157,6 @@ _agent_rules_builtin_target() {
       home=$(_agent_rules_home) || return 1
       printf '%s/.codex/AGENTS.md\n' "$home"
       ;;
-    gemini)
-      home=$(_agent_rules_home) || return 1
-      printf '%s/.gemini/GEMINI.md\n' "$home"
-      ;;
     opencode)
       config=$(_agent_rules_config_home) || return 1
       printf '%s/opencode/AGENTS.md\n' "$config"
