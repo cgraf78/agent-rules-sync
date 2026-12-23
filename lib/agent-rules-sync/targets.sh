@@ -3,22 +3,22 @@
 
 _AGENT_RULES_TARGET_PATHS=()
 declare -A _AGENT_RULES_TARGET_PATH_SEEN=()
-# Every agent the provider can register. The `installed` expansion, the
-# uninstall discovery, and the agreement test below all read this list, so
-# a cache-free way to add an agent is: extend this list, add the
-# `has_agent`/`builtin_target` case branches, and let the test enforce them.
-_AGENT_RULES_KNOWN_AGENTS=(claude codex gemini opencode muse grok)
+# Every agent the provider can register, each by the name of its command. This
+# is the only list: to add an agent, extend it and give
+# `_agent_rules_builtin_target` the agent's file. The agreement test in
+# test/provider-test fails for an agent without one.
+_AGENT_RULES_KNOWN_AGENTS=(claude codex gemini opencode muse grok pi)
+
+_agent_rules_known_agent() {
+  local agent
+  for agent in "${_AGENT_RULES_KNOWN_AGENTS[@]}"; do
+    [[ "$agent" == "$1" ]] && return 0
+  done
+  return 1
+}
 
 _agent_rules_has_agent() {
-  case "$1" in
-    claude) command -v claude >/dev/null 2>&1 ;;
-    codex) command -v codex >/dev/null 2>&1 ;;
-    gemini) command -v gemini >/dev/null 2>&1 ;;
-    opencode) command -v opencode >/dev/null 2>&1 ;;
-    muse) command -v muse >/dev/null 2>&1 ;;
-    grok) command -v grok >/dev/null 2>&1 ;;
-    *) return 1 ;;
-  esac
+  _agent_rules_known_agent "$1" && command -v "$1" >/dev/null 2>&1
 }
 
 _agent_rules_add_target_path() {

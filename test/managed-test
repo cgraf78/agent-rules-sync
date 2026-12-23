@@ -765,12 +765,13 @@ _assert_dir_exists() {
 
 _dir_case created
 _dir_sync "$dir_home/.gemini/GEMINI.md" "$dir_home/.grok/rules/agent-rules.md" \
-  "$dir_home/.config/muse/AGENTS.md"
+  "$dir_home/.config/muse/AGENTS.md" "$dir_home/.pi/agent/AGENTS.md"
 _assert_exit "empty directories: setup sync succeeds" 0 "$?"
 _dir_sync
 _assert_exit "empty directories: deselecting succeeds" 0 "$?"
 _assert_path_missing "empty directories: removes the one it made" "$dir_home/.gemini"
 _assert_path_missing "empty directories: removes Grok's outer directory" "$dir_home/.grok"
+_assert_path_missing "empty directories: removes Pi's outer directory" "$dir_home/.pi"
 _assert_path_missing "empty directories: removes one below the config home" \
   "$dir_home/.config/muse"
 _assert_dir_exists "empty directories: keeps the config home" "$dir_home/.config"

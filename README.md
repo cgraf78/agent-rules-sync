@@ -12,7 +12,7 @@ If you use more than one coding agent, you end up keeping the same personal
 rules in `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`,
 and more. `agent-rules-sync` builds all of them from one ordered set of small
 Markdown fragments. It supports Claude Code, Codex, Gemini CLI, OpenCode, Muse,
-Grok, and any other file path you name.
+Grok, Pi, and any other file path you name.
 
 Tools such as ruler and rulesync already turn one rules source into many
 agent files, mainly for project repositories. This tool is different in three
@@ -222,11 +222,14 @@ Explicit target IDs always publish their corresponding file:
 | `opencode` | `$XDG_CONFIG_HOME/opencode/AGENTS.md` |
 | `muse` | `$XDG_CONFIG_HOME/muse/AGENTS.md` |
 | `grok` | `$HOME/.grok/rules/agent-rules.md` |
+| `pi` | `$HOME/.pi/agent/AGENTS.md` |
 
 Grok's native home rules directory is `~/.grok/rules/`, so the published file
 is `agent-rules.md` inside that directory rather than a single `AGENTS.md`.
+A Pi started with `PI_CODING_AGENT_DIR` reads that directory instead; name its
+`AGENTS.md` with `target-file`.
 
-`target installed` expands only to those six public built-ins whose commands
+`target installed` expands only to those public built-ins whose commands
 are available on `PATH`. Explicit and installed targets can be combined;
 duplicate destination files are written once. `target-file` supports an
 absolute custom destination without teaching this public provider about a
@@ -263,9 +266,10 @@ unmanaged text remains.
 
 When that removes a built-in target's file, the provider also removes the
 directory it was in, if the directory is empty and still has the mode `0700`
-the provider gives a directory it creates. For Grok an empty `~/.grok` then
-goes too, whatever its mode. Directories that hold anything else, linked directories, and the
-directories of `target-file` paths that are not built-in targets stay.
+the provider gives a directory it creates. For Grok and Pi an empty `~/.grok` or
+`~/.pi` then goes too, whatever its mode. Directories that hold anything else,
+linked directories, and the directories of `target-file` paths that are not
+built-in targets stay.
 
 `uninstall` removes provider-owned blocks from recorded targets and known
 built-ins, with the same directory cleanup, then removes provider state. It does

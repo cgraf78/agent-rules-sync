@@ -203,8 +203,8 @@ _agent_rules_remove_empty_target_dir() {
       "${builtin##*/}" == "${target##*/}" ]] || continue
     [[ "$(_agent_rules_file_mode "$directory")" == 700 ]] || return 0
     rmdir -- "$directory" 2>/dev/null || return 0
-    # Grok's file is one level deeper. `mkdir -p` made its home on the way,
-    # with the caller's umask, so only emptiness can be checked there.
+    # Grok's and Pi's files are one level deeper. `mkdir -p` made their home on the
+    # way, with the caller's umask, so only emptiness can be checked there.
     parent=${directory%/*}
     [[ "$parent" == "$home" || "$parent" == "$config" ]] ||
       rmdir -- "$parent" 2>/dev/null

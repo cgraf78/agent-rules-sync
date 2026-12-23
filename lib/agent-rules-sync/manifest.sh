@@ -219,13 +219,10 @@ _agent_rules_add_playbook() {
 
 _agent_rules_add_target_id() {
   local target="$1"
-  case "$target" in
-    claude | codex | gemini | grok | muse | opencode | installed) ;;
-    *)
-      _agent_rules_error "unsupported target: $target"
-      return 1
-      ;;
-  esac
+  [[ "$target" == installed ]] || _agent_rules_known_agent "$target" || {
+    _agent_rules_error "unsupported target: $target"
+    return 1
+  }
   if [[ -n "${_AGENT_RULES_TARGET_ID_SEEN[$target]+x}" ]]; then
     _agent_rules_error "duplicate target: $target"
     return 1

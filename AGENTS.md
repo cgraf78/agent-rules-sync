@@ -31,8 +31,8 @@ README.
 - Exit codes: 0 ok, 1 invalid input or IO error, 2 usage, 3 drift (`check`
   only).
 - Bash 4.0+ (associative arrays).
-- A new built-in target means updating `targets.sh`, the README Targets
-  table, and `test/provider-test` together.
+- A new built-in target means updating `targets.sh`, `paths.sh`, the README
+  Targets table, and `test/provider-test` together.
 
 ## Testing
 
