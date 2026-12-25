@@ -151,6 +151,9 @@ _agent_rules_reject_target_tree_collision() {
 
 _agent_rules_validate_target_collisions() {
   local target source state state_dir lock reclaim legacy_v3
+  # Every target is compared with every source, so resolve each path once.
+  # shellcheck disable=SC2034 # Read by _agent_rules_canonical_candidate.
+  local -A _agent_rules_resolved=([pass]=1)
   state=$(_agent_rules_state_file) || return 1
   state_dir=${state%/*}
   lock="$state_dir/lock"
