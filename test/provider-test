@@ -440,4 +440,79 @@ for agent in "${_AGENT_RULES_KNOWN_AGENTS[@]}"; do
   _assert_path_missing "agreement: uninstall prunes provider-only $agent target" "$agree_target"
 done
 
+# One collision pass compares every target with every source. It enters each
+# folder once, however many files share it, and forgets the answers afterwards:
+# the next pass must see a link that has moved in the meantime.
+pass_work=$(_tmpdir)
+mkdir -p "$pass_work/first" "$pass_work/second" "$pass_work/sources"
+ln -s "$pass_work/first" "$pass_work/link"
+_AGENT_RULES_TARGET_PATHS=("$pass_work/link/one.md" "$pass_work/link/two.md")
+_AGENT_RULES_MANIFEST_FILE="$pass_work/manifest.tsv"
+_AGENT_RULES_RULE_FILES=()
+_AGENT_RULES_PLAYBOOK_FILES=()
+for pass_index in 1 2 3 4 5 6 7 8 9; do
+  : >"$pass_work/sources/$pass_index.md"
+  _AGENT_RULES_RULE_FILES+=("$pass_work/sources/$pass_index.md")
+done
+# The lookups run in subshells, so the counter is a file.
+# shellcheck disable=SC2329 # The library calls it.
+cd() {
+  printf '%s\n' "${*: -1}" >>"$pass_work/entered"
+  builtin cd "$@"
+}
+_validate_pass() {
+  pass_status=0
+  : >"$pass_work/entered"
+  HOME="$pass_work/home" XDG_CONFIG_HOME='' XDG_STATE_HOME='' \
+    _agent_rules_validate_target_collisions 2>"$pass_work/pass.err" ||
+    pass_status=$?
+}
+_validate_pass
+_assert_exit "one pass: distinct paths are accepted" 0 "$pass_status"
+_assert_eq "one pass: enters each folder once" "" \
+  "$(sort "$pass_work/entered" | uniq -d)"
+_assert_contains "one pass: asks the filesystem" \
+  "$pass_work/sources" "$(<"$pass_work/entered")"
+# shellcheck disable=SC2154 # The library declares it.
+_assert_eq "one pass: leaves no answers behind" 0 "${#_agent_rules_resolved[@]}"
+
+_AGENT_RULES_RULE_FILES+=("$pass_work/second/two.md")
+_validate_pass
+_assert_exit "one pass: a source elsewhere is accepted" 0 "$pass_status"
+rm "$pass_work/link"
+ln -s "$pass_work/second" "$pass_work/link"
+_validate_pass
+_assert_exit "one pass: the next pass sees a moved link" 1 "$pass_status"
+_assert_contains "one pass: names the colliding target" \
+  "target collides with rule source: $pass_work/link/two.md" "$(<"$pass_work/pass.err")"
+unset -f cd _validate_pass
+
+# Collecting targets and stale cleanup resolve paths outside a pass. They must
+# see a link that has moved since the last lookup.
+_agent_rules_canonical_candidate "$pass_work/link/two.md"
+_assert_eq "resolve: follows the link without a pass" \
+  "$(cd -P "$pass_work/second" && pwd -P)/two.md" "$REPLY"
+rm "$pass_work/link"
+ln -s "$pass_work/first" "$pass_work/link"
+_agent_rules_canonical_candidate "$pass_work/link/two.md"
+_assert_eq "resolve: follows a moved link without a pass" \
+  "$(cd -P "$pass_work/first" && pwd -P)/two.md" "$REPLY"
+
+# The answers never come from the caller's environment: a sync still refuses a
+# target that reaches a source through a link.
+printf '# Main\n\n<!-- agent-rule-id: pass-main -->\n' >"$pass_work/first/main.md"
+printf 'version\tagent-rules-sync-manifest-v1\nrule-root\t%s\nplaybook-root\t%s\nrule\t%s\ntarget-file\t%s\n' \
+  "$pass_work/first" "$pass_work/first" "$pass_work/first/main.md" "$pass_work/link/main.md" \
+  >"$pass_work/colliding.tsv"
+for pass_value in 1 "([pass]=1)"; do
+  pass_status=0
+  env HOME="$home" XDG_CONFIG_HOME="$config" XDG_STATE_HOME="$pass_work/state" \
+    _agent_rules_resolved="$pass_value" "$cli" --manifest "$pass_work/colliding.tsv" \
+    >/dev/null 2>"$pass_work/env.err" || pass_status=$?
+  _assert_exit "resolve: ignores a variable of the same name ($pass_value)" 1 "$pass_status"
+  _assert_eq "resolve: reports the collision only ($pass_value)" \
+    "agent-rules-sync: target collides with rule source: $(cd -P "$pass_work/first" && pwd -P)/main.md" \
+    "$(<"$pass_work/env.err")"
+done
+
 _test_summary

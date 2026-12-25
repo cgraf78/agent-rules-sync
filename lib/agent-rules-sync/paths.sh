@@ -54,10 +54,26 @@ _agent_rules_require_absolute() {
 # callers have already required an absolute path, and only collision checks use
 # the result. Keeping it here avoids adding a GNU-only `realpath -m` dependency
 # on macOS and Termux.
+#
+# Each lookup enters a directory in a subshell. A pass that compares many paths
+# at one moment can share the answers: it declares
+# `local -A _agent_rules_resolved=([pass]=1)`, which ends with the pass. Other
+# keys are `path:` plus a candidate and `dir:` plus an existing directory.
+# The global array stays empty, so every other call asks the filesystem again.
+# Failures are never kept. A link that moves during a pass may be missed, as
+# before when it moved after its comparison; two existing files are always
+# compared live.
+unset -v _agent_rules_resolved
+declare -A _agent_rules_resolved=()
 _agent_rules_canonical_candidate() {
-  local candidate="$1" existing segment tail='' resolved rest part path=''
+  local candidate="$1" existing segment tail='' resolved='' rest part path=''
+  local share="${_agent_rules_resolved[pass]:-}"
   local -a parts=()
 
+  if [[ -n "$share" && -n "${_agent_rules_resolved["path:$candidate"]:-}" ]]; then
+    REPLY=${_agent_rules_resolved["path:$candidate"]}
+    return 0
+  fi
   _agent_rules_require_absolute "path" "$candidate" || return 1
   existing="$candidate"
   while [[ ! -d "$existing" ]]; do
@@ -67,7 +83,11 @@ _agent_rules_canonical_candidate() {
     [[ -n "$existing" ]] || existing=/
     [[ -n "$segment" ]] && tail="/$segment$tail"
   done
-  resolved=$(cd -P -- "$existing" 2>/dev/null && pwd -P) || return 1
+  [[ -z "$share" ]] || resolved=${_agent_rules_resolved["dir:$existing"]:-}
+  if [[ -z "$resolved" ]]; then
+    resolved=$(cd -P -- "$existing" 2>/dev/null && pwd -P) || return 1
+    [[ -z "$share" ]] || _agent_rules_resolved["dir:$existing"]="$resolved"
+  fi
   rest=${resolved#/}${tail}
 
   while [[ -n "$rest" ]]; do
@@ -89,14 +109,11 @@ _agent_rules_canonical_candidate() {
     esac
   done
 
-  if ((${#parts[@]} == 0)); then
-    REPLY=/
-    return 0
-  fi
-  for part in "${parts[@]}"; do
+  for part in "${parts[@]+"${parts[@]}"}"; do
     path+="/$part"
   done
-  REPLY="$path"
+  REPLY=${path:-/}
+  [[ -z "$share" ]] || _agent_rules_resolved["path:$candidate"]="$REPLY"
 }
 
 _agent_rules_home() {
