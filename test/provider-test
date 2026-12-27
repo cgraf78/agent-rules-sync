@@ -104,6 +104,8 @@ _assert_contains "render: identifies the selecting manifest" \
   "# manifest: $manifest" "$generated"
 _assert_contains "render: keeps first rule prose" "main rule" "$generated"
 _assert_contains "render: keeps later rule prose" "style rule" "$generated"
+_assert_not_contains "render: leaves identifiers to the sources" \
+  "agent-rule-id" "$generated"
 _assert_not_contains "render: removes source modelines" \
   "vim: set ft=markdown" "$generated"
 
@@ -153,6 +155,14 @@ first grouped rule
 
 second grouped rule
 
+
+kept gap
+<!-- agent-rule-id: example-multi-third -->
+## Section
+<!-- agent-rule-id: example-multi-fourth -->
+<!-- agent-rule-id: example-multi-fifth -->
+after a section
+
 <!-- agent-rules-sync-playbook-index -->
 EOF
 cat >"$multi_playbook" <<'EOF'
@@ -174,10 +184,23 @@ HOME="$multi_home" XDG_STATE_HOME="$multi_state" \
   "$cli" --manifest "$multi_manifest" \
   >"$multi_work/sync.out" 2>"$multi_work/sync.err"
 _assert_exit "rule ids: accepts multiple distinct IDs in one fragment" 0 "$?"
-_assert_contains "rule ids: publishes the first grouped ID" \
-  "agent-rule-id: example-multi-first" "$(<"$multi_target")"
-_assert_contains "rule ids: publishes the second grouped ID" \
-  "agent-rule-id: example-multi-second" "$(<"$multi_target")"
+_assert_not_contains "rule ids: publishes no grouped ID" \
+  "agent-rule-id" "$(<"$multi_target")"
+# One blank line goes with each identifier, and no other line changes.
+_assert_eq "rule ids: leave no gap and no changed line behind" \
+  "# Multiple rules
+
+first grouped rule
+
+second grouped rule
+
+
+kept gap
+## Section
+after a section
+
+- Exercising grouped playbook IDs: \`grouped.md\`" \
+  "$(sed -n '/^# Multiple rules/,/grouped[.]md/p' "$multi_target")"
 # shellcheck disable=SC2016  # Markdown backticks are intentional literals.
 _assert_contains "playbook ids: accepts multiple IDs with one trigger" \
   'Exercising grouped playbook IDs: `grouped.md`' "$(<"$multi_target")"

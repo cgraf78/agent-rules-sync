@@ -241,7 +241,7 @@ HOME="$example_home" XDG_STATE_HOME="$example_state" \
 _assert_exit "examples: checked-in manifest inputs generate successfully" 0 "$?"
 example_target=$(<"$example_home/.claude/CLAUDE.md")
 _assert_contains "examples: generated target includes the example rule" \
-  "example-global-rule" "$example_target"
+  "Keep examples synthetic and reusable." "$example_target"
 _assert_contains "examples: generated target routes the example playbook" \
   "example/workflow.md" "$example_target"
 
