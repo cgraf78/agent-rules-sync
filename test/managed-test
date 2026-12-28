@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Managed block publication, state, stale cleanup, migration, and uninstall.
 
+# shellcheck source=lib/clean-env.sh
+. "$(dirname "$0")/lib/clean-env.sh" || exit 1
+
 set -o pipefail
 export NO_COLOR=1
 

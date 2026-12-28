@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Manifest parsing, rendering, playbook routing, and target selection.
 
+# shellcheck source=lib/clean-env.sh
+. "$(dirname "$0")/lib/clean-env.sh" || exit 1
+
 set -o pipefail
 export NO_COLOR=1
 
@@ -422,7 +425,9 @@ _invalid_manifest "duplicate playbook index" "exactly one playbook index" \
 # on PATH, published by `installed`, and pruned by inventory-less uninstall.
 # A listed agent missing any case branch fails here instead of shipping
 # a silent gap like the muse omissions did.
+# shellcheck source=../lib/agent-rules-sync/targets.sh
 . "$repo_root/lib/agent-rules-sync/targets.sh"
+# shellcheck source=../lib/agent-rules-sync/paths.sh
 . "$repo_root/lib/agent-rules-sync/paths.sh"
 for agent in "${_AGENT_RULES_KNOWN_AGENTS[@]}"; do
   agree_work=$(_tmpdir)

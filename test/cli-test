@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Public CLI, XDG fallback, argument validation, and signal cleanup.
 
+# shellcheck source=lib/clean-env.sh
+. "$(dirname "$0")/lib/clean-env.sh" || exit 1
+
 set -o pipefail
 export NO_COLOR=1
 

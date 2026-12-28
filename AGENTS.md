@@ -47,6 +47,13 @@ README.
 
 ## Test isolation
 
+- Each `*-test` file loads `test/lib/clean-env.sh` as its first command. It
+  starts the suite once more with listed variables only, a `HOME` below which
+  nothing can exist, no live tmux or Herdr server and, on Linux, no way to
+  become root. The file comes from `test-start/` of cgraf78/actions by
+  `consumer-ci/sync.sh`; never edit the copy. A variable that the tests need
+  belongs into `test/lib/clean-env.conf`. CI refuses a changed copy and a suite
+  that does not load it first.
 - `test/lib/test.sh` unsets `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
   `XDG_STATE_HOME`, and `XDG_CACHE_HOME`, and suites build fixtures under a
   validated temp root.

@@ -15,6 +15,7 @@ program	lib/agent-rules-sync/temp.sh
 program	test/check-test
 program	test/cli-test
 program	test/install-test
+program	test/lib/clean-env.sh
 program	test/lib/test.sh
 program	test/managed-test
 program	test/provider-test
