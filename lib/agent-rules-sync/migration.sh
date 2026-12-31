@@ -83,13 +83,22 @@ _agent_rules_load_previous() {
   _agent_rules_load_legacy_cache "$legacy_v3" || return 1
 }
 
+# Deselected targets that a selected one still shows through a link. They cannot
+# be cleaned up yet, so they stay recorded until the link is gone.
+_AGENT_RULES_LINKED_TARGETS=()
+
 _agent_rules_prune_stale() {
   local target status
+  _AGENT_RULES_LINKED_TARGETS=()
   for target in "${_AGENT_RULES_PREVIOUS_TARGETS[@]+"${_AGENT_RULES_PREVIOUS_TARGETS[@]}"}"; do
     _agent_rules_target_path_selected "$target"
     status=$?
     case "$status" in
-      0) continue ;;
+      0)
+        [[ -n "${_AGENT_RULES_TARGET_PATH_SEEN[$target]+x}" ]] ||
+          _AGENT_RULES_LINKED_TARGETS+=("$target")
+        continue
+        ;;
       1) ;;
       *)
         _agent_rules_error "cannot safely reconcile stored target: $target"
@@ -100,6 +109,7 @@ _agent_rules_prune_stale() {
   done
 }
 
+# Args: the targets to record
 _agent_rules_write_state() {
   local state tmp target
   state=$(_agent_rules_state_file) || return 1
@@ -108,7 +118,7 @@ _agent_rules_write_state() {
   {
     # A lost line would be a target that no later sync cleans up.
     printf 'version\tagent-rules-sync-targets-v1\n' || return 1
-    for target in "${_AGENT_RULES_TARGET_PATHS[@]+"${_AGENT_RULES_TARGET_PATHS[@]}"}"; do
+    for target in "$@"; do
       printf 'target\t%s\n' "$target" || return 1
     done
   } >"$tmp" || return 1

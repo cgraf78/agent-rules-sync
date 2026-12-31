@@ -51,9 +51,17 @@ interpret generated prose as a nested managed block.
 Manifest parsing, source reads, identifier validation, playbook expansion, and
 previous-state validation all happen before the first target mutation. Target
 files are individually atomic; publishing several independent agent files is
-not a filesystem-wide transaction. If a later mutation fails, durable state is
-not advanced, so the next reconciliation retries the full target set and stale
-cleanup.
+not a filesystem-wide transaction. One target that cannot be written, such as a
+file with a cut block, does not stop the others: they belong to different agents,
+which would all keep old rules until somebody repairs that one file. The run
+still fails and prunes nothing. Durable state drops no target and gets those
+published now, so the next reconciliation retries the full target set and stale
+cleanup, and a target that is deselected before the repair is not forgotten. The
+broken target is not added: it may never have held a block.
+
+Publication replaces a link at a target path by a regular file. The exception is
+a link from one selected target to another: only the file is published, and the
+link keeps showing it.
 
 An atomic symbolic link carries the writer's PID in the private state
 directory. A second link serializes lock creation, stale-owner reclamation, and

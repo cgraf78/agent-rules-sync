@@ -239,6 +239,118 @@ EOF
     "owner prose that must survive" "$unreadable"
 fi
 
+# Each target belongs to another agent. One that is broken, wherever it stands in
+# the list, must not keep the others on old rules. Nothing is removed meanwhile.
+several=$(_tmpdir)
+mkdir -p "$several/home" "$several/rules" "$several/playbooks"
+_several_sync() {
+  local target
+  printf '# Main\n<!-- agent-rule-id: several-main -->\nrule %s\n' "$1" \
+    >"$several/rules/main.md"
+  shift
+  {
+    printf 'version\tagent-rules-sync-manifest-v1\n'
+    printf 'rule-root\t%s\nplaybook-root\t%s\n' "$several/rules" "$several/playbooks"
+    printf 'rule\t%s\n' "$several/rules/main.md"
+    for target in "$@"; do printf 'target-file\t%s\n' "$several/$target"; done
+  } >"$several/manifest.tsv"
+  set +e
+  HOME="$several/home" XDG_STATE_HOME="$several/state" \
+    "$cli" --manifest "$several/manifest.tsv" >/dev/null 2>"$several/err"
+  status=$?
+  set -e
+}
+_several_sync one a.md b.md c.md old.md
+_assert_exit "several targets: setup succeeds" 0 "$status"
+printf '# agent-rules-sync:aggregate begin\ncut\n' >"$several/b.md"
+_several_sync two a.md b.md c.md
+_assert_exit "several targets: a broken one fails the sync" 1 "$status"
+_assert_contains "several targets: the broken one is named" "/b.md" "$(<"$several/err")"
+_assert_contains "several targets: the one before it is new" "rule two" "$(<"$several/a.md")"
+_assert_contains "several targets: the one after it is new" "rule two" "$(<"$several/c.md")"
+_assert_eq "several targets: the broken one is left alone" \
+  $'# agent-rules-sync:aggregate begin\ncut' "$(<"$several/b.md")"
+_assert_contains "several targets: nothing is removed after a failure" "rule one" \
+  "$(<"$several/old.md")"
+rm "$several/b.md"
+_several_sync two a.md b.md c.md
+_assert_exit "several targets: the sync after a repair succeeds" 0 "$status"
+_assert_contains "several targets: the repaired one is new" "rule two" "$(<"$several/b.md")"
+_assert_path_missing "several targets: the cleanup is made up for" "$several/old.md"
+
+# A target that was first published in a failing sync is cleaned up later too. The
+# broken one, which never had a block of ours, does not get in the way.
+printf '# agent-rules-sync:aggregate begin\ncut\n' >"$several/broken.md"
+_several_sync three a.md broken.md new.md
+_assert_exit "several targets: a broken new one fails the sync" 1 "$status"
+_assert_contains "several targets: another new one is published" "rule three" \
+  "$(<"$several/new.md")"
+_several_sync three a.md
+_assert_exit "several targets: a deselected broken one is no obstacle" 0 "$status"
+_assert_path_missing "several targets: the new one was not forgotten" "$several/new.md"
+
+# The same when it is the cleanup that fails.
+rm -f "$several"/*.md
+_several_sync one a.md b.md
+printf '# agent-rules-sync:aggregate begin\ncut\n' >"$several/b.md"
+_several_sync two a.md new.md
+_assert_exit "several targets: a cleanup that fails fails the sync" 1 "$status"
+_several_sync two a.md
+rm "$several/b.md"
+_several_sync two a.md
+_assert_exit "several targets: the sync after that repair succeeds" 0 "$status"
+_assert_path_missing "several targets: none was forgotten meanwhile" "$several/new.md"
+
+# One agent's file may be a link to another's, whichever comes first.
+for order in "link.md file.md" "file.md link.md"; do
+  rm -f "$several"/*.md
+  read -r -a pair <<<"$order"
+  _several_sync one "${pair[@]}"
+  ln -sf file.md "$several/link.md"
+  for text in two three; do
+    _several_sync "$text" "${pair[@]}"
+    _assert_exit "linked targets ($order): sync $text succeeds" 0 "$status"
+    _assert_contains "linked targets ($order): the file has rule $text" "rule $text" \
+      "$(cat "$several/file.md" 2>&1)"
+    _assert_contains "linked targets ($order): the link shows rule $text" "rule $text" \
+      "$(cat "$several/link.md" 2>&1)"
+  done
+  if [[ -L "$several/link.md" ]]; then
+    _pass "linked targets ($order): the link stays"
+  else
+    _fail "linked targets ($order): the link stays"
+  fi
+done
+
+# A deselected file that a selected link still shows is cleaned up when the next
+# change has made the link a file of its own.
+rm -f "$several"/*.md
+_several_sync one file.md
+ln -s file.md "$several/link.md"
+_several_sync one link.md file.md
+_several_sync one link.md
+_assert_contains "linked targets: a deselected file stays while the link shows it" \
+  "rule one" "$(cat "$several/link.md" 2>&1)"
+_several_sync two link.md
+_several_sync two link.md
+_assert_contains "linked targets: the link becomes a file" "rule two" "$(<"$several/link.md")"
+_assert_path_missing "linked targets: the deselected file is cleaned up" "$several/file.md"
+
+# Two agents' files may both be links to a file that is no target.
+rm -f "$several"/*.md
+_several_sync one a.md b.md
+mv "$several/a.md" "$several/shared.txt"
+ln -sf shared.txt "$several/a.md"
+ln -sf shared.txt "$several/b.md"
+for text in two three; do
+  _several_sync "$text" a.md b.md
+  _assert_exit "two links to one file: sync $text succeeds" 0 "$status"
+  for target in a.md b.md; do
+    _assert_contains "two links to one file: $target has rule $text" "rule $text" \
+      "$(cat "$several/$target" 2>&1)"
+  done
+done
+
 # A step that fails on the way must not look like an empty text. The run stops
 # before it changes a target, and `check` gives no answer. Each case starts from
 # a target that is current, so that a wrong result would show as a change.
