@@ -239,6 +239,74 @@ EOF
     "owner prose that must survive" "$unreadable"
 fi
 
+# A step that fails on the way must not look like an empty text. The run stops
+# before it changes a target, and `check` gives no answer. Each case starts from
+# a target that is current, so that a wrong result would show as a change.
+whole_work=$(_tmpdir)
+whole_rule="$whole_work/rules/main.md"
+whole_target="$whole_work/target/AGENTS.md"
+mkdir -p "$whole_work/home" "$whole_work/rules" "$whole_work/playbooks" \
+  "$whole_work/bin" "${whole_target%/*}"
+printf '%s\n' '# Main' '<!-- agent-rule-id: whole-main -->' \
+  "$(printf 'before \351 after')" 'last rule' >"$whole_rule"
+cat >"$whole_work/manifest.tsv" <<EOF
+version	agent-rules-sync-manifest-v1
+rule-root	$whole_work/rules
+playbook-root	$whole_work/playbooks
+rule	$whole_rule
+target-file	$whole_target
+EOF
+_whole_run() {
+  HOME="$whole_work/home" XDG_STATE_HOME="$whole_work/state" \
+    "$cli" "$@" --manifest "$whole_work/manifest.tsv" \
+    >"$whole_work/out" 2>"$whole_work/err"
+}
+_whole_fails() {
+  local desc="$1" expected="$2"
+  shift 2
+  set +e
+  ("$@")
+  status=$?
+  set -e
+  _assert_exit "whole rules: $desc fails" 1 "$status"
+  _assert_contains "whole rules: $desc is explained" "$expected" \
+    "$(<"$whole_work/err")"
+  if cmp -s "$whole_work/before" "$whole_target"; then
+    _pass "whole rules: $desc leaves the target alone"
+  else
+    _fail "whole rules: $desc leaves the target alone"
+  fi
+}
+
+# Own text of about 100 KB: more than Bash passes on without a temporary file.
+awk 'BEGIN { line = sprintf("%1000s", ""); gsub(/ /, "x", line)
+  for (i = 0; i < 100; i++) print "own " i " " line }' >"$whole_target"
+# BSD `sed` stops at a byte that is no character of a UTF-8 locale.
+LC_ALL=en_US.UTF-8 _whole_run
+_assert_exit "whole rules: a rule with an invalid byte is published" 0 "$?"
+_assert_eq "whole rules: the lines after an invalid byte are there" 1 \
+  "$(grep -c '^last rule$' "$whole_target")"
+_assert_eq "whole rules: large own text is kept" 100 \
+  "$(grep -c '^own ' "$whole_target")"
+cp "$whole_target" "$whole_work/before"
+
+printf '#!/bin/sh\nexit 4\n' >"$whole_work/bin/sed"
+chmod +x "$whole_work/bin/sed"
+_whole_without_sed() { PATH="$whole_work/bin:$PATH" _whole_run "$@"; }
+_whole_fails "a sync with a failing sed" "cannot render" _whole_without_sed
+_whole_fails "a check with a failing sed" "cannot render" _whole_without_sed check
+
+# No room for a temporary file: a limit on the size of files does the same.
+_whole_without_room() {
+  trap '' XFSZ
+  ulimit -f 16
+  _whole_run "$@"
+}
+_whole_fails "a sync without room for a temporary file" "cannot process target" \
+  _whole_without_room
+_whole_fails "a check without room for a temporary file" "cannot process target" \
+  _whole_without_room check
+
 mismatched="$work/mismatched/AGENTS.md"
 mkdir -p "${mismatched%/*}"
 cat >"$mismatched" <<'EOF'
@@ -333,6 +401,7 @@ EOF
   case "$collision_kind" in
     manifest) collision_target="$collision_manifest" ;;
     source) collision_target="$collision_rule" ;;
+    playbook) collision_target="$collision_playbooks/one.md" ;;
     state) collision_target="$collision_state/agent-rules-sync/targets-v1" ;;
     state-dot-alias)
       collision_target="$collision_state/agent-rules-sync/unused/../targets-v1"
@@ -360,6 +429,11 @@ playbook-root	$collision_playbooks
 rule	$collision_rule
 target-file	$collision_target
 EOF
+  if [[ $collision_kind == playbook ]]; then
+    printf '<!-- agent-rule-id: one -->\n<!-- agent-rule-trigger: One -->\n' >"$collision_target"
+    printf '<!-- agent-rules-sync-playbook-index -->\n' >>"$collision_rule"
+    printf 'playbook\tone.md\t%s\n' "$collision_target" >>"$collision_manifest"
+  fi
   if [[ -f "$collision_target" ]]; then
     before=$(<"$collision_target")
   else
@@ -385,6 +459,7 @@ EOF
 
 _collision_case manifest-target manifest
 _collision_case rule-source-target source
+_collision_case playbook-source-target playbook
 _collision_case provider-state-target state
 _collision_case provider-state-dot-alias state-dot-alias
 _collision_case provider-state-symlink-alias state-symlink-alias
@@ -873,5 +948,226 @@ env -u XDG_CONFIG_HOME HOME="$dir_home" XDG_STATE_HOME="$dir_state" \
   "$cli" uninstall >/dev/null 2>"$work/dirs.err"
 _assert_exit "empty directories: uninstall succeeds" 0 "$?"
 _assert_path_missing "empty directories: uninstall removes them too" "$dir_home/.claude"
+
+# Everything outside the block belongs to the owner, on both sides of it.
+_dir_case owner-text
+mkdir -p "$dir_home/.claude"
+printf '# Mine\n\nfirst\n\n    indented\n' >"$dir_home/.claude/CLAUDE.md"
+_dir_sync "$dir_home/.claude/CLAUDE.md"
+printf '\nbelow the block\n' >>"$dir_home/.claude/CLAUDE.md"
+_dir_sync "$dir_home/.claude/CLAUDE.md"
+_dir_sync
+_assert_file_content "owner text: all of it survives publication and removal" \
+  $'# Mine\n\nfirst\n\n    indented\n\nbelow the block' "$dir_home/.claude/CLAUDE.md"
+
+# A block that was cut, with owner text behind it and a good block after that.
+_dir_case nested
+_dir_sync "$dir_home/.claude/CLAUDE.md"
+nested=$'# agent-rules-sync:aggregate begin\ncut\nowner text\n'$(<"$dir_home/.claude/CLAUDE.md")
+printf '%s\n' "$nested" >"$dir_home/.claude/CLAUDE.md"
+status=0
+_dir_sync "$dir_home/.claude/CLAUDE.md" || status=$?
+_assert_exit "publication: a block inside a block fails closed" 1 "$status"
+_assert_file_content "publication: a block inside a block stays intact" \
+  "$nested" "$dir_home/.claude/CLAUDE.md"
+
+# A target that cannot be cleaned must stay recorded, or its old rules stay for ever.
+_dir_case failed-prune
+_dir_sync "$dir_home/.claude/CLAUDE.md" "$dir_home/.codex/AGENTS.md"
+printf '# agent-rules-sync:aggregate begin\n' >>"$dir_home/.codex/AGENTS.md"
+status=0
+_dir_sync "$dir_home/.claude/CLAUDE.md" || status=$?
+_assert_exit "stale cleanup: a target that cannot be cleaned fails the sync" 1 "$status"
+_assert_contains "stale cleanup: a target that was not cleaned stays recorded" \
+  "/.codex/AGENTS.md" "$(<"$dir_state/agent-rules-sync/targets-v1")"
+
+# One folder that cannot be entered must not take the rules from the other agents.
+if [[ "$(id -u)" -ne 0 ]]; then
+  _dir_case closed
+  _dir_sync "$dir_home/closed/AGENTS.md" "$dir_home/.claude/CLAUDE.md"
+  chmod 000 "$dir_home/closed"
+  status=0
+  _dir_sync "$dir_home/closed/AGENTS.md" "$dir_home/.claude/CLAUDE.md" || status=$?
+  _assert_exit "targets: a folder that cannot be entered fails the sync" 1 "$status"
+  _assert_file_exists "targets: the other agents keep their rules" "$dir_home/.claude/CLAUDE.md"
+  status=0
+  _dir_sync "$dir_home/.claude/CLAUDE.md" || status=$?
+  chmod 700 "$dir_home/closed"
+  _assert_exit "stale cleanup: a folder that cannot be entered fails the sync" 1 "$status"
+  _assert_contains "stale cleanup: a folder that cannot be entered stays recorded" \
+    "/closed/AGENTS.md" "$(<"$dir_state/agent-rules-sync/targets-v1")"
+
+  _dir_case locked
+  _dir_sync "$dir_home/.claude/CLAUDE.md" "$dir_home/.codex/AGENTS.md"
+  printf 'mine\n' >>"$dir_home/.codex/AGENTS.md"
+  for dir_agent in .claude .codex; do
+    chmod 500 "$dir_home/$dir_agent"
+    status=0
+    _dir_sync || status=$?
+    chmod 700 "$dir_home/$dir_agent"
+    _assert_exit "stale cleanup: a write-protected $dir_agent fails the sync" 1 "$status"
+    _dir_sync "$dir_home/.claude/CLAUDE.md" "$dir_home/.codex/AGENTS.md"
+    [[ $dir_agent == .codex ]] || _dir_sync "$dir_home/.codex/AGENTS.md"
+  done
+fi
+
+# A full disk must leave the last good file. A size limit gives the same error.
+_dir_case full
+_dir_sync "$dir_home/.claude/CLAUDE.md"
+full=$(printf 'mine %04d\n' {1..400})$'\n\n'$(<"$dir_home/.claude/CLAUDE.md")
+printf '%s\n' "$full" >"$dir_home/.claude/CLAUDE.md"
+sed -i.bak 's/^managed rule$/old rule/' "$dir_home/.claude/CLAUDE.md"
+full=$(<"$dir_home/.claude/CLAUDE.md")
+status=0
+(trap '' XFSZ && ulimit -f 2 && _dir_sync "$dir_home/.claude/CLAUDE.md") || status=$?
+_assert_exit "publication: a full disk fails the sync" 1 "$status"
+_assert_file_content "publication: a full disk leaves the last file" "$full" \
+  "$dir_home/.claude/CLAUDE.md"
+
+_dir_case folder
+mkdir -p "$dir_home/.claude/CLAUDE.md"
+status=0
+_dir_sync "$dir_home/.claude/CLAUDE.md" || status=$?
+_assert_exit "publication: a folder in place of a target fails" 1 "$status"
+_assert_eq "publication: nothing is put into that folder" "" \
+  "$(ls -A "$dir_home/.claude/CLAUDE.md")"
+
+# Uninstall looks at every built-in file, also at those it never wrote.
+_dir_case untouched
+mkdir -p "$dir_home/.claude" "$dir_home/.codex"
+printf 'mine\n\n\nmine\n' >"$dir_home/.claude/CLAUDE.md"
+: >"$dir_home/.codex/AGENTS.md"
+chmod 644 "$dir_home/.claude/CLAUDE.md"
+env -u XDG_CONFIG_HOME HOME="$dir_home" XDG_STATE_HOME="$dir_state" \
+  "$cli" uninstall >/dev/null 2>"$work/dirs.err"
+_assert_file_content "uninstall: a file without block keeps its text" \
+  $'mine\n\n\nmine' "$dir_home/.claude/CLAUDE.md"
+_assert_mode "uninstall: a file without block keeps its mode" 644 "$dir_home/.claude/CLAUDE.md"
+_assert_file_exists "uninstall: an empty file without block stays" "$dir_home/.codex/AGENTS.md"
+
+# A recorded folder that became a link to a selected one is that selected target.
+_dir_case merged
+_dir_sync "$dir_home/a/AGENTS.md" "$dir_home/b/AGENTS.md"
+rm -r "$dir_home/a"
+ln -s b "$dir_home/a"
+_dir_sync "$dir_home/b/AGENTS.md"
+_assert_file_exists "stale cleanup: a link to a selected target takes nothing away" \
+  "$dir_home/b/AGENTS.md"
+
+# One agent's file can be a link to another's.
+_dir_case file-link
+_dir_sync "$dir_home/.claude/CLAUDE.md"
+mkdir "$dir_home/.codex"
+ln -s ../.claude/CLAUDE.md "$dir_home/.codex/AGENTS.md"
+printf 'mine\n' >>"$dir_home/.claude/CLAUDE.md"
+_dir_sync "$dir_home/.claude/CLAUDE.md" "$dir_home/.codex/AGENTS.md"
+_assert_not_contains "target aliases: a linked file is recorded once" ".codex" \
+  "$(<"$dir_state/agent-rules-sync/targets-v1")"
+
+# An inventory that was cut or comes from another version must stop the run: the
+# targets it no longer names would keep their old rules for ever.
+_dir_case inventory
+_dir_sync "$dir_home/.claude/CLAUDE.md" "$dir_home/.codex/AGENTS.md"
+dir_inventory="$dir_state/agent-rules-sync/targets-v1"
+dir_target=$'target\t'"$dir_home/.codex/AGENTS.md"
+for dir_text in '' "$dir_target" $'version\tagent-rules-sync-targets-v9\n'"$dir_target" \
+  $'version\tagent-rules-sync-targets-v1\nother\tx\n'"$dir_target"; do
+  printf '%s' "$dir_text" >"$dir_inventory"
+  status=0
+  _dir_sync "$dir_home/.claude/CLAUDE.md" || status=$?
+  _assert_exit "state: a damaged inventory fails the sync: ${dir_text//[$'\n\t']/ }" 1 "$status"
+done
+printf 'version\tagent-rules-sync-targets-v1\n%s' "$dir_target" >"$dir_inventory"
+_dir_sync "$dir_home/.claude/CLAUDE.md"
+_assert_path_missing "state: a last line without newline counts" "$dir_home/.codex/AGENTS.md"
+
+_dir_case busy
+_dir_sync "$dir_home/.claude/CLAUDE.md"
+mkdir "$dir_state/agent-rules-sync/lock"
+printf '%s\n' "$$" >"$dir_state/agent-rules-sync/lock/pid"
+status=0
+env -u XDG_CONFIG_HOME HOME="$dir_home" XDG_STATE_HOME="$dir_state" \
+  "$cli" uninstall >/dev/null 2>"$work/dirs.err" || status=$?
+_assert_exit "locking: uninstall respects a live owner" 1 "$status"
+_assert_file_exists "locking: a refused uninstall removes nothing" "$dir_home/.claude/CLAUDE.md"
+
+# An unchanged file is not replaced, and a failed rename is a failure.
+_dir_case rename
+_dir_sync "$dir_home/.claude/CLAUDE.md"
+dir_inode=$(ls -i "$dir_home/.claude/CLAUDE.md")
+_dir_sync "$dir_home/.claude/CLAUDE.md"
+_assert_eq "publication: an unchanged file is not replaced" "$dir_inode" \
+  "$(ls -i "$dir_home/.claude/CLAUDE.md")"
+mkdir "$work/no-mv"
+printf '#!/bin/sh\nexit 1\n' >"$work/no-mv/mv"
+chmod +x "$work/no-mv/mv"
+printf 'mine\n' >"$dir_home/.claude/CLAUDE.md"
+status=0
+PATH="$work/no-mv:$PATH" _dir_sync "$dir_home/.claude/CLAUDE.md" || status=$?
+_assert_exit "publication: a failed rename fails the sync" 1 "$status"
+
+# A target that is new and cannot be resolved must not be skipped with success.
+if [[ "$(id -u)" -ne 0 ]]; then
+  _dir_case closed-new
+  mkdir -m 000 "$dir_home/closed"
+  status=0
+  _dir_sync "$dir_home/.claude/CLAUDE.md" "$dir_home/closed/AGENTS.md" || status=$?
+  chmod 700 "$dir_home/closed"
+  _assert_exit "targets: a new folder that cannot be entered fails the sync" 1 "$status"
+fi
+
+# A full disk must not leave a cut inventory either.
+_dir_case many
+dir_targets=()
+for dir_index in {10..49}; do dir_targets+=("$dir_home/$dir_index/AGENTS.md"); done
+_dir_sync "${dir_targets[@]}"
+dir_text=$(<"$dir_state/agent-rules-sync/targets-v1")
+status=0
+(
+  trap '' XFSZ
+  ulimit -f 1
+  exec env -u XDG_CONFIG_HOME HOME="$dir_home" XDG_STATE_HOME="$dir_state" \
+    "$cli" --manifest "$dir_manifest" 2>/dev/null
+) || status=$?
+_assert_exit "state: a full disk fails the sync" 1 "$status"
+_assert_file_content "state: a full disk leaves the last inventory" "$dir_text" \
+  "$dir_state/agent-rules-sync/targets-v1"
+
+# The disk can also be full for a moment only, so that single lines are lost.
+_dir_case lost-line
+_dir_sync "$dir_home/a/AGENTS.md" "$dir_home/b/AGENTS.md"
+dir_text=$(<"$dir_state/agent-rules-sync/targets-v1")
+for lost_line in 'version\tagent-rules-sync-targets-v1\n' 'target\t%s\n'; do
+  status=0
+  # shellcheck disable=SC2016,SC2030,SC2059 # The child expands it; the library's own format.
+  LOST_LINE="$lost_line" HOME="$dir_home" XDG_STATE_HOME="$dir_state" bash -c '
+    lost=0
+    printf() {
+      if [[ "$1" == "$LOST_LINE" ]] && ((lost++ == 0)); then return 1; fi
+      builtin printf "$@"
+    }
+    . "$1/lib/agent-rules-sync/api.sh" || exit 9
+    agent_rules_sync "$2"
+  ' _ "$repo_root" "$dir_manifest" >/dev/null 2>&1 || status=$?
+  _assert_exit "state: a lost ${lost_line%%\\*} line fails the sync" 1 "$status"
+  _assert_file_content "state: a lost ${lost_line%%\\*} line leaves the last inventory" \
+    "$dir_text" "$dir_state/agent-rules-sync/targets-v1"
+done
+
+# An interrupted uninstall must not leave a lock or its guard.
+HOME="$lock_home" XDG_STATE_HOME="$lock_state" PATH="$lock_pause_bin:$PATH" \
+  TEST_REAL_CHMOD="$lock_real_chmod" TEST_REAL_LN="$lock_real_ln" \
+  TEST_REAL_RM="$lock_real_rm" TEST_LOCK_PHASE=uninstall \
+  TEST_LOCK_PATH="$lock_dir" TEST_LOCK_READY="$lock_work/uninstall.ready" \
+  TEST_LOCK_RESUME="$lock_work/uninstall.resume" \
+  "$cli" uninstall >/dev/null 2>"$lock_work/uninstall.err" &
+lock_writer=$!
+if _wait_for_paused_writer uninstall; then kill -TERM "$lock_writer"; fi
+: >"$lock_work/uninstall.resume"
+status=0
+wait "$lock_writer" || status=$?
+_assert_exit "locking: an interrupted uninstall preserves TERM status" 143 "$status"
+_assert_path_missing "locking: an interrupted uninstall leaves no lock" "$lock_dir"
+_assert_path_missing "locking: an interrupted uninstall leaves no guard" "$lock_dir.reclaim"
 
 _test_summary

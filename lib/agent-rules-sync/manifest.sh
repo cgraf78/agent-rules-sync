@@ -76,9 +76,16 @@ _agent_rules_readable_source() {
   fi
 }
 
-_agent_rules_register_file_ids() {
-  local file="$1" line id count=0
-  while IFS= read -r line || [[ -n "$line" ]]; do
+# Register the identifiers in a source's text. The text is what was read once
+# for rendering too, so a source that changes meanwhile cannot pass with one
+# version and be published with another.
+_agent_rules_register_ids() {
+  local file="$1" content="$2" line id count=0
+  _agent_rules_split_lines "$content" || {
+    _agent_rules_error "cannot process source: $file"
+    return 1
+  }
+  for line in "${_AGENT_RULES_TEXT_LINES[@]}"; do
     case "$line" in
       '<!-- agent-rule-id: '*' -->')
         id=${line#'<!-- agent-rule-id: '}
@@ -97,7 +104,7 @@ _agent_rules_register_file_ids() {
         _AGENT_RULES_ID_SOURCE["$id"]="$file"
         ;;
     esac
-  done <"$file"
+  done
   if [[ "$count" -lt 1 ]]; then
     _agent_rules_error \
       "$file must contain at least one agent-rule-id"
@@ -106,11 +113,15 @@ _agent_rules_register_file_ids() {
 }
 
 _agent_rules_playbook_trigger() {
-  local file="$1" line trigger='' count=0 title_seen=0 metadata_seen=0
+  local file="$1" content="$2" line trigger='' count=0 title_seen=0 metadata_seen=0
   # Only leading metadata is authoritative routing configuration. Accept one
   # conventional Markdown title before it, then stop at body content so prose,
   # examples, or quoted metadata cannot silently redefine the playbook trigger.
-  while IFS= read -r line || [[ -n "$line" ]]; do
+  _agent_rules_split_lines "$content" || {
+    _agent_rules_error "cannot process source: $file"
+    return 1
+  }
+  for line in "${_AGENT_RULES_TEXT_LINES[@]}"; do
     case "$line" in
       '') continue ;;
       '# '*)
@@ -128,7 +139,7 @@ _agent_rules_playbook_trigger() {
         ;;
       *) break ;;
     esac
-  done <"$file"
+  done
   if [[ "$count" -ne 1 || -z "$trigger" ]]; then
     _agent_rules_error \
       "$file must contain exactly one agent-rule-trigger in its leading metadata"
@@ -167,8 +178,18 @@ _agent_rules_validate_playbook_route() {
 
 _agent_rules_validate_rule_content() {
   local source="$1" content="$2" line
-  while IFS= read -r line || [[ -n "$line" ]]; do
+  _agent_rules_split_lines "$content" || {
+    _agent_rules_error "cannot process source: $source"
+    return 1
+  }
+  for line in "${_AGENT_RULES_TEXT_LINES[@]}"; do
     case "$line" in
+      # An unfinished merge holds two versions of the rules, which agents would
+      # both follow. The last published rules are better until it is resolved.
+      '<<<<<<< '* | '>>>>>>> '*)
+        _agent_rules_error "$source contains a merge conflict marker: $line"
+        return 1
+        ;;
       '# agent-rules-sync:aggregate begin' | '# agent-rules-sync:aggregate end' | \
         '# dot-managed:agent-rules:'*' begin' | \
         '# dot-managed:agent-rules:'*' end')
@@ -177,7 +198,7 @@ _agent_rules_validate_rule_content() {
         return 1
         ;;
     esac
-  done <<<"$content"
+  done
 }
 
 _agent_rules_add_rule() {
@@ -187,16 +208,19 @@ _agent_rules_add_rule() {
     _agent_rules_error "duplicate rule source: $source"
     return 1
   fi
-  content=$(<"$source")
+  content=$(<"$source") || {
+    _agent_rules_error "cannot read rule source: $source"
+    return 1
+  }
   _agent_rules_validate_rule_content "$source" "$content" || return 1
-  _agent_rules_register_file_ids "$source" || return 1
+  _agent_rules_register_ids "$source" "$content" || return 1
   _AGENT_RULES_RULE_SEEN["$source"]=1
   _AGENT_RULES_RULE_FILES+=("$source")
   _AGENT_RULES_RULE_CONTENTS+=("$content")
 }
 
 _agent_rules_add_playbook() {
-  local route="$1" source="$2" trigger
+  local route="$1" source="$2" content trigger
   _agent_rules_validate_playbook_route "$route" || return 1
   _agent_rules_readable_source playbook "$source" || return 1
   if [[ -n "${_AGENT_RULES_PLAYBOOK_ROUTE_SEEN[$route]+x}" ]]; then
@@ -207,8 +231,12 @@ _agent_rules_add_playbook() {
     _agent_rules_error "duplicate playbook source: $source"
     return 1
   fi
-  _agent_rules_register_file_ids "$source" || return 1
-  _agent_rules_playbook_trigger "$source" || return 1
+  content=$(<"$source") || {
+    _agent_rules_error "cannot read playbook source: $source"
+    return 1
+  }
+  _agent_rules_register_ids "$source" "$content" || return 1
+  _agent_rules_playbook_trigger "$source" "$content" || return 1
   trigger="$REPLY"
   _AGENT_RULES_PLAYBOOK_ROUTE_SEEN["$route"]=1
   _AGENT_RULES_PLAYBOOK_SOURCE_SEEN["$source"]=1
@@ -249,20 +277,24 @@ _agent_rules_add_custom_target() {
 _agent_rules_count_playbook_markers() {
   local content line count=0
   for content in "${_AGENT_RULES_RULE_CONTENTS[@]+"${_AGENT_RULES_RULE_CONTENTS[@]}"}"; do
-    while IFS= read -r line || [[ -n "$line" ]]; do
+    _agent_rules_split_lines "$content" || {
+      _agent_rules_error "cannot process the rule sources"
+      return 1
+    }
+    for line in "${_AGENT_RULES_TEXT_LINES[@]}"; do
       case "$line" in
         '<!-- agent-rules-sync-playbook-index -->' | '<!-- dot-playbook-index -->')
           count=$((count + 1))
           ;;
       esac
-    done <<<"$content"
+    done
   done
   REPLY="$count"
 }
 
 _agent_rules_validate_playbook_index() {
   local expected=0
-  _agent_rules_count_playbook_markers
+  _agent_rules_count_playbook_markers || return 1
   ((${#_AGENT_RULES_PLAYBOOK_ROUTES[@]} > 0)) && expected=1
   if [[ "$REPLY" -ne "$expected" ]]; then
     if [[ "$expected" -eq 1 ]]; then

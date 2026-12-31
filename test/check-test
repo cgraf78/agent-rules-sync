@@ -115,6 +115,9 @@ run check --manifest
 _assert_exit "usage: --manifest without a value is a usage error" 2 "$status"
 run check --manifest "$manifest" extra
 _assert_exit "usage: an extra argument is a usage error" 2 "$status"
+run check --manifests "$manifest"
+_assert_exit "usage: a misspelled option is a usage error" 2 "$status"
+
 run check --manifest relative.tsv
 _assert_exit "input: a relative manifest is invalid" 1 "$status"
 run check --manifest "$work/absent.tsv"

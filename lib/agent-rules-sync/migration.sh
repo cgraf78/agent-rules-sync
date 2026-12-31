@@ -106,9 +106,10 @@ _agent_rules_write_state() {
   _agent_rules_sibling_tmp_for "$state" || return 1
   tmp="$REPLY"
   {
-    printf 'version\tagent-rules-sync-targets-v1\n'
+    # A lost line would be a target that no later sync cleans up.
+    printf 'version\tagent-rules-sync-targets-v1\n' || return 1
     for target in "${_AGENT_RULES_TARGET_PATHS[@]+"${_AGENT_RULES_TARGET_PATHS[@]}"}"; do
-      printf 'target\t%s\n' "$target"
+      printf 'target\t%s\n' "$target" || return 1
     done
   } >"$tmp" || return 1
   chmod 600 "$tmp" || return 1

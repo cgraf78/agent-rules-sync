@@ -24,18 +24,11 @@ _agent_rules_is_end_marker() {
   esac
 }
 
-_agent_rules_append_line() {
-  local current="$1" line="$2"
-  if [[ -n "$current" ]]; then
-    REPLY="$current"$'\n'"$line"
-  else
-    REPLY="$line"
-  fi
-}
-
+# Returns 1 for a malformed block and 2 when the text could not be read.
 _agent_rules_strip_managed() {
   local input="$1" line output='' expected_end='' in_block=0 found=0
-  while IFS= read -r line || [[ -n "$line" ]]; do
+  _agent_rules_split_lines "$input" || return 2
+  for line in "${_AGENT_RULES_TEXT_LINES[@]}"; do
     if _agent_rules_is_begin_marker "$line"; then
       if ((in_block)); then
         return 1
@@ -54,10 +47,10 @@ _agent_rules_strip_managed() {
       continue
     fi
     if ((in_block == 0)); then
-      _agent_rules_append_line "$output" "$line"
-      output="$REPLY"
+      [[ -z "$output" ]] || output+=$'\n'
+      output+="$line"
     fi
-  done <<<"$input"
+  done
   ((in_block == 0)) || return 1
   REPLY="$output"
   REPLY_FOUND="$found"
@@ -93,16 +86,17 @@ _agent_rules_normalize_unmanaged() {
   # one behavior needed here directly: preserve every nonempty line and reduce
   # each run of truly empty lines to one. This keeps unmanaged user text intact
   # on every supported platform.
-  while IFS= read -r line || [[ -n "$line" ]]; do
+  _agent_rules_split_lines "$text" || return 1
+  for line in "${_AGENT_RULES_TEXT_LINES[@]}"; do
     if [[ -z "$line" ]]; then
       ((previous_empty)) && continue
       previous_empty=1
     else
       previous_empty=0
     fi
-    _agent_rules_append_line "$output" "$line"
-    output="$REPLY"
-  done <<<"$text"
+    [[ -z "$output" ]] || output+=$'\n'
+    output+="$line"
+  done
 
   _agent_rules_trim_outer_space "$output"
 }
@@ -117,6 +111,19 @@ _agent_rules_managed_block() {
     "$_AGENT_RULES_MANIFEST_HEADER$_AGENT_RULES_MANIFEST_FILE" \
     "$body" \
     "$_AGENT_RULES_MARKER end"
+}
+
+# Split a target's text into the owner's part (REPLY) and whether it had a
+# managed block (REPLY_FOUND), with an error that names the target.
+_agent_rules_split_target() {
+  local target="$1" text="$2"
+  _agent_rules_strip_managed "$text"
+  case "$?" in
+    0) return 0 ;;
+    1) _agent_rules_error "malformed managed block in target: $target" ;;
+    *) _agent_rules_error "cannot process target: $target" ;;
+  esac
+  return 1
 }
 
 _agent_rules_prepare_target_parent() {
@@ -164,12 +171,12 @@ _agent_rules_publish_target() {
     _agent_rules_error "cannot read target: $target"
     return 1
   fi
-  if ! _agent_rules_strip_managed "$current"; then
-    _agent_rules_error "malformed managed block in target: $target"
-    return 1
-  fi
+  _agent_rules_split_target "$target" "$current" || return 1
   rest="$REPLY"
-  _agent_rules_normalize_unmanaged "$rest"
+  _agent_rules_normalize_unmanaged "$rest" || {
+    _agent_rules_error "cannot process target: $target"
+    return 1
+  }
   rest="$REPLY"
   if [[ -n "$rest" ]]; then
     result="$rest"$'\n\n'"$block"$'\n'
@@ -228,14 +235,14 @@ _agent_rules_prune_target() {
     _agent_rules_error "cannot read target: $target"
     return 1
   }
-  if ! _agent_rules_strip_managed "$current"; then
-    _agent_rules_error "malformed managed block in target: $target"
-    return 1
-  fi
+  _agent_rules_split_target "$target" "$current" || return 1
   rest="$REPLY"
   found="$REPLY_FOUND"
   ((found)) || return 0
-  _agent_rules_normalize_unmanaged "$rest"
+  _agent_rules_normalize_unmanaged "$rest" || {
+    _agent_rules_error "cannot process target: $target"
+    return 1
+  }
   rest="$REPLY"
   if [[ -n "$rest" ]]; then
     _agent_rules_write_private_file "$target" "$rest"$'\n' || return 1
@@ -292,15 +299,30 @@ _agent_rules_target_state() {
     _agent_rules_error "cannot read target: $target"
     return 1
   fi
-  current=$(<"$target")
-  if ! _agent_rules_strip_managed "$current"; then
-    REPLY=malformed
-    return 0
-  fi
+  current=$(<"$target") || {
+    _agent_rules_error "cannot read target: $target"
+    return 1
+  }
+  _agent_rules_strip_managed "$current"
+  case "$?" in
+    0) ;;
+    1)
+      REPLY=malformed
+      return 0
+      ;;
+    *)
+      _agent_rules_error "cannot process target: $target"
+      return 1
+      ;;
+  esac
 
   # The strip above already proved every block is balanced and correctly
   # terminated, so this pass only needs to collect provider-owned lines.
-  while IFS= read -r line || [[ -n "$line" ]]; do
+  _agent_rules_split_lines "$current" || {
+    _agent_rules_error "cannot process target: $target"
+    return 1
+  }
+  for line in "${_AGENT_RULES_TEXT_LINES[@]}"; do
     if _agent_rules_is_begin_marker "$line"; then
       in_block=1
       block_line=0
@@ -313,11 +335,11 @@ _agent_rules_target_state() {
       if ((block_line == 3)) && [[ "$line" == "$_AGENT_RULES_MANIFEST_HEADER"* ]]; then
         line="$_AGENT_RULES_MANIFEST_HEADER$_AGENT_RULES_MANIFEST_FILE"
       fi
-      _agent_rules_append_line "$managed" "$line"
-      managed="$REPLY"
+      [[ -z "$managed" ]] || managed+=$'\n'
+      managed+="$line"
     fi
     _agent_rules_is_end_marker "$line" && in_block=0
-  done <<<"$current"
+  done
 
   if [[ -z "$block" ]]; then
     if ((blocks == 0)); then

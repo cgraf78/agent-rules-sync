@@ -272,7 +272,8 @@ printf 'preserve me\n' >"$outside"
 set +e
 bash -c '
   . "$1/lib/agent-rules-sync/temp.sh"
-  mktemp() { printf "%s\n" "$3"; }
+  outside=$3
+  mktemp() { printf "%s\n" "$outside"; }
   _agent_rules_install_temp_traps
   if _agent_rules_sibling_tmp_for "$2/probe"; then
     exit 9

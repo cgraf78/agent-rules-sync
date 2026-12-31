@@ -23,7 +23,8 @@ _agent_rules_expand_rule() {
   local content="$1" line output='' first=1 previous='' after_id=0
   _agent_rules_playbook_index
   local index="$REPLY"
-  while IFS= read -r line || [[ -n "$line" ]]; do
+  _agent_rules_split_lines "$content" || return 1
+  for line in "${_AGENT_RULES_TEXT_LINES[@]}"; do
     # An identifier usually stands between two blank lines. One of them goes
     # with it; other blank lines stay as the author set them.
     if [[ "$line" == '<!-- agent-rule-id: '*' -->' ]]; then
@@ -46,15 +47,20 @@ _agent_rules_expand_rule() {
     else
       output+=$'\n'"$line"
     fi
-  done <<<"$content"
+  done
   REPLY="$output"
 }
 
+# A failure anywhere in here must stop the run: a body that lost its rules looks
+# like any other, and publishing it takes the rules from every agent.
 _agent_rules_render() {
   local body fragment content first=1
   body='# Edit the source fragments selected by the manifest and rerun the orchestrator.'
   for content in "${_AGENT_RULES_RULE_CONTENTS[@]+"${_AGENT_RULES_RULE_CONTENTS[@]}"}"; do
-    _agent_rules_expand_rule "$content" || return 1
+    _agent_rules_expand_rule "$content" || {
+      _agent_rules_error "cannot render the rules"
+      return 1
+    }
     fragment="$REPLY"
     [[ -n "$fragment" ]] || continue
     if ((first)); then
@@ -64,7 +70,15 @@ _agent_rules_render() {
       body+=$'\n\n'"$fragment"
     fi
   done
-  body=$(printf '%s\n' "$body" |
-    sed '/^#[[:space:]]*vim:/d; /^#[[:space:]]*-\*-/d')
+  # In the C locale a byte that is no valid character is only a byte. BSD sed
+  # would otherwise stop there and drop the rest.
+  body=$(
+    set -o pipefail
+    printf '%s\n' "$body" |
+      LC_ALL=C sed '/^#[[:space:]]*vim:/d; /^#[[:space:]]*-\*-/d'
+  ) || {
+    _agent_rules_error "cannot render the rules"
+    return 1
+  }
   _AGENT_RULES_RENDERED_BODY="$body"
 }
