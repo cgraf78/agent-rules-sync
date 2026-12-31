@@ -508,7 +508,7 @@ printf '%s\n' '# agent-rules-sync:aggregate begin' \
   '- Run first, despite its name: `a/first.md`' '- Run second, after the first: `z/second.md`' '' \
   last '# agent-rules-sync:aggregate end' >"$golden/expected.md"
 for target in "$golden/home/.codex/AGENTS.md" "$golden/custom.md"; do
-  _assert_eq "whole file: $target" "" "$(diff "$golden/expected.md" "$target" 2>&1)"
+  _assert_same_file "whole file: $target" "$golden/expected.md" "$target"
 done
 _assert_file_exists "whole file: the state is below the home" \
   "$golden/home/.local/state/agent-rules-sync/targets-v1"

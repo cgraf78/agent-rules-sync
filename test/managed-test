@@ -271,11 +271,8 @@ _whole_fails() {
   _assert_exit "whole rules: $desc fails" 1 "$status"
   _assert_contains "whole rules: $desc is explained" "$expected" \
     "$(<"$whole_work/err")"
-  if cmp -s "$whole_work/before" "$whole_target"; then
-    _pass "whole rules: $desc leaves the target alone"
-  else
-    _fail "whole rules: $desc leaves the target alone"
-  fi
+  _assert_same_file "whole rules: $desc leaves the target alone" \
+    "$whole_work/before" "$whole_target"
 }
 
 # Own text of about 100 KB: more than Bash passes on without a temporary file.
@@ -289,14 +286,25 @@ _assert_eq "whole rules: the lines after an invalid byte are there" 1 \
 _assert_eq "whole rules: large own text is kept" 100 \
   "$(grep -c '^own ' "$whole_target")"
 cp "$whole_target" "$whole_work/before"
+whole_inode=$(ls -i "$whole_target")
+LC_ALL=en_US.UTF-8 _whole_run
+_assert_eq "whole rules: an unchanged file with an invalid byte is not replaced" \
+  "$whole_inode" "$(ls -i "$whole_target")"
+# A NUL byte that Bash drops while reading is still a difference.
+printf '\0' >>"$whole_target"
+_whole_run
+_assert_same_file "whole rules: a file that only differs in a NUL byte is replaced" \
+  "$whole_work/before" "$whole_target"
 
 printf '#!/bin/sh\nexit 4\n' >"$whole_work/bin/sed"
 chmod +x "$whole_work/bin/sed"
+# shellcheck disable=SC2329 # Called by `_whole_fails`.
 _whole_without_sed() { PATH="$whole_work/bin:$PATH" _whole_run "$@"; }
 _whole_fails "a sync with a failing sed" "cannot render" _whole_without_sed
 _whole_fails "a check with a failing sed" "cannot render" _whole_without_sed check
 
 # No room for a temporary file: a limit on the size of files does the same.
+# shellcheck disable=SC2329 # Called by `_whole_fails`.
 _whole_without_room() {
   trap '' XFSZ
   ulimit -f 16

@@ -145,9 +145,18 @@ _agent_rules_prepare_target_parent() {
   fi
 }
 
+# Compare byte for byte without `cmp`, which small systems lack. `read` fails
+# at the end of the file; a success means a NUL byte, which no text here holds.
+_agent_rules_file_holds() {
+  local file="$1" text="$2" current=''
+  [[ -f "$file" && -r "$file" ]] || return 1
+  ! IFS= read -r -d '' current <"$file" || return 1
+  [[ "$current" == "$text" ]]
+}
+
 _agent_rules_write_private_file() {
   local target="$1" text="$2" tmp
-  if [[ -f "$target" ]] && printf '%s' "$text" | cmp -s - "$target"; then
+  if _agent_rules_file_holds "$target" "$text"; then
     chmod "$_AGENT_RULES_TARGET_MODE" "$target" || return 1
     return 0
   fi
