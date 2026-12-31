@@ -91,6 +91,20 @@ _assert_file_content() {
   _assert_eq "$desc" "$expected" "$actual"
 }
 
+# Every byte counts, newlines at the end too. Plain Bash, because a small
+# container has neither `cmp` nor `diff`. Bash drops NUL bytes: compare sizes too.
+_assert_same_file() {
+  local desc="$1" expected="$2" path="$3"
+  if [[ ! -f "$expected" || ! -f "$path" ]]; then
+    _fail "$desc (file not found: $expected or $path)"
+  elif [[ "$(wc -c <"$expected")" == "$(wc -c <"$path")" &&
+    "$(cat "$expected" && printf x)" == "$(cat "$path" && printf x)" ]]; then
+    _pass "$desc"
+  else
+    _fail "$desc ($path differs from $expected)"
+  fi
+}
+
 _assert_mode() {
   local desc="$1" expected="$2" path="$3" actual
   if actual=$(stat -c '%a' "$path" 2>/dev/null); then

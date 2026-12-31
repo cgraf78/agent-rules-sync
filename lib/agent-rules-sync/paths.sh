@@ -5,6 +5,15 @@ _agent_rules_error() {
   printf 'agent-rules-sync: %s\n' "$*" >&2
 }
 
+# Set _AGENT_RULES_TEXT_LINES to the lines of a text; there is always at least one.
+# Bash can need a temporary file to pass a text on. A loop that reads straight
+# from a here-string is just skipped when there is no room for that file, and the
+# text then looks empty. Here it is a failure, which every caller must check.
+_AGENT_RULES_TEXT_LINES=()
+_agent_rules_split_lines() {
+  mapfile -t _AGENT_RULES_TEXT_LINES <<<"$1"
+}
+
 _agent_rules_value_has_control() {
   case "${BASH_VERSINFO[5]:-}" in
     *linux-android*)

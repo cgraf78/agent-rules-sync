@@ -203,10 +203,10 @@ file only when its trigger applies.
 Blank lines and comments beginning with `# ` are allowed in the manifest.
 Records reject missing or extra fields, duplicate sources, identifiers,
 routes, and targets, unreadable sources, relative source or destination paths,
-unsafe playbook routes, reserved output ownership delimiters, unknown records,
-unsupported versions, and destinations that alias the manifest, a selected
-source, or provider state. Validation and rendering finish before any
-destination is modified.
+unsafe playbook routes, reserved output ownership delimiters, merge conflict
+markers in a rule, unknown records, unsupported versions, and destinations that
+alias the manifest, a selected source, or provider state. Validation and
+rendering finish before any destination is modified.
 
 See [`examples/README.md`](examples/README.md) for a complete synthetic setup.
 
