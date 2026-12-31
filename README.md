@@ -336,9 +336,11 @@ reject it as invalid usage with status `2` before touching anything.
 Malformed manifests, source metadata, ownership delimiters, migration versions,
 locks, or durable state return status 1. Invalid CLI usage returns status 2;
 `check` additionally returns status 3 for drift. A validation or render
-failure leaves the last valid artifacts intact. A filesystem failure is fatal
-and retains the last durable target inventory so the next invocation can
-retry cleanup.
+failure leaves the last valid artifacts intact. A target that cannot be written
+does not keep the others from being updated, but the sync returns status 1 and
+removes nothing. The inventory keeps its targets and gets the new ones, so the
+next invocation can retry cleanup. A target whose directory cannot be entered
+stops the sync before it changes anything.
 
 The CLI owns scratch-file signal traps and preserves conventional HUP, INT,
 and TERM statuses. It requires Bash 4.0 or newer for associative arrays and

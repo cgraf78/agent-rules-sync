@@ -22,7 +22,7 @@ _agent_rules_has_agent() {
 }
 
 _agent_rules_add_target_path() {
-  local target="$1" selected status
+  local target="$1" index selected status
   _agent_rules_canonical_candidate "$target" || {
     _agent_rules_error "cannot resolve target destination: $target"
     return 1
@@ -35,11 +35,22 @@ _agent_rules_add_target_path() {
   # persisting a symlinked spelling would lose the old destination if that
   # parent symlink moved, while persisting two aliases would let stale cleanup
   # remove a still-selected file through the second spelling.
-  for selected in "${_AGENT_RULES_TARGET_PATHS[@]+"${_AGENT_RULES_TARGET_PATHS[@]}"}"; do
+  for index in "${!_AGENT_RULES_TARGET_PATHS[@]}"; do
+    selected=${_AGENT_RULES_TARGET_PATHS[$index]}
     _agent_rules_paths_alias "$target" "$selected"
     status=$?
     case "$status" in
-      0) return 0 ;;
+      0)
+        # Publication replaces a link by a file. When one agent's file is a link
+        # to another's, publish the file: both agents read it, and the link stays.
+        # Two links to the same file elsewhere become a file each.
+        [[ ! -L "$selected" || ! -L "$target" ]] || continue
+        if [[ -L "$selected" ]]; then
+          _AGENT_RULES_TARGET_PATHS[index]="$target"
+          _AGENT_RULES_TARGET_PATH_SEEN["$target"]=1
+        fi
+        return 0
+        ;;
       1) ;;
       *)
         _agent_rules_error "cannot safely compare target destinations: $target"

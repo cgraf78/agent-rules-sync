@@ -19,8 +19,14 @@ _agent_rules_lib_dir=$(cd "${BASH_SOURCE[0]%/*}" && pwd -P) || return 1
 # shellcheck source=migration.sh
 . "$_agent_rules_lib_dir/migration.sh"
 
+# Targets belong to different agents, so one that cannot be written must not keep
+# the others on old rules. Anything that removes rules waits for a run without a
+# failure. Until then the inventory keeps all it had, so that this run makes up
+# for the cleanup, and gets the targets published now, so that none is forgotten.
+# A broken one is not added: it may never have held a block, and cleaning it up
+# would fail for ever.
 _agent_rules_sync_locked() {
-  local block target
+  local block target failed=0
   _agent_rules_load_previous || return 1
 
   block=$(_agent_rules_managed_block) || return 1
@@ -28,14 +34,24 @@ _agent_rules_sync_locked() {
     if ((${#_AGENT_RULES_RULE_FILES[@]} == 0)); then
       _agent_rules_prune_target "$target" || return 1
     else
-      _agent_rules_publish_target "$target" "$block" || return 1
+      if _agent_rules_publish_target "$target" "$block"; then
+        _agent_rules_add_previous_target "$target" || return 1
+      else
+        failed=1
+      fi
     fi
   done
-  _agent_rules_prune_stale || return 1
-  _agent_rules_write_state || {
-    _agent_rules_error "could not write target inventory"
+  ((failed)) || _agent_rules_prune_stale || failed=1
+  if ((failed)); then
+    _agent_rules_write_state "${_AGENT_RULES_PREVIOUS_TARGETS[@]+"${_AGENT_RULES_PREVIOUS_TARGETS[@]}"}" ||
+      _agent_rules_error "could not write target inventory"
     return 1
-  }
+  fi
+  _agent_rules_write_state "${_AGENT_RULES_TARGET_PATHS[@]+"${_AGENT_RULES_TARGET_PATHS[@]}"}" \
+    "${_AGENT_RULES_LINKED_TARGETS[@]+"${_AGENT_RULES_LINKED_TARGETS[@]}"}" || {
+      _agent_rules_error "could not write target inventory"
+      return 1
+    }
   _agent_rules_consume_legacy_state || return 1
 }
 
