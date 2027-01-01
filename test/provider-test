@@ -208,6 +208,137 @@ after a section
 _assert_contains "playbook ids: accepts multiple IDs with one trigger" \
   'Exercising grouped playbook IDs: `grouped.md`' "$(<"$multi_target")"
 
+# A playbook leaves the index only for a parent that agents reach without it and
+# that names it. Everything else keeps the entry: a lost guide is worse than a
+# long index.
+parent_work=$(_tmpdir)
+parent_dir="$parent_work/sources"
+parent_target="$parent_work/target/AGENTS.md"
+mkdir -p "$parent_work/home" "$parent_dir"
+printf '%s\n' '# Parent rule' '' '<!-- agent-rule-id: parent-rule -->' '' \
+  "Read \`~/policy/playbooks.d/top/by-rule.md\` first." '' \
+  '<!-- agent-rules-sync-playbook-index -->' '' 'after the index' \
+  >"$parent_dir/rule.md"
+
+# Args: $1 = file name, $2 = parent identifier or empty, rest = body lines
+_parent_playbook() {
+  local name="$1" parent="$2"
+  shift 2
+  printf '%s\n' "# $name" '' "<!-- agent-rule-id: id-$name -->" \
+    "<!-- agent-rule-trigger: Doing $name -->" >"$parent_dir/$name.md"
+  [[ -z "$parent" ]] ||
+    printf '<!-- agent-rule-parent: %s -->\n' "$parent" >>"$parent_dir/$name.md"
+  printf '\n%s\n' "$@" >>"$parent_dir/$name.md"
+}
+
+# Publish the named routes and set parent_index to the entries of the result.
+# Args: route=file name, without the suffixes
+_parent_index() {
+  local item
+  {
+    printf 'version\tagent-rules-sync-manifest-v1\n'
+    printf 'rule-root\t%s\nplaybook-root\t%s\n' "$parent_dir" "$parent_dir/playbooks.d"
+    printf 'rule\t%s\n' "$parent_dir/rule.md"
+    for item in "$@"; do
+      printf 'playbook\t%s.md\t%s.md\n' "${item%%=*}" "$parent_dir/${item#*=}"
+    done
+    printf 'target-file\t%s\n' "$parent_target"
+  } >"$parent_work/manifest.tsv"
+  HOME="$parent_work/home" XDG_STATE_HOME="$parent_work/state" \
+    "$cli" --manifest "$parent_work/manifest.tsv" \
+    >/dev/null 2>"$parent_work/sync.err"
+  parent_status=$?
+  parent_index=$(grep '^- Doing ' "$parent_target")
+}
+
+_parent_playbook hub '' 'See [linked](linked.md), [part](part.md#section), and' \
+  "\`top/routed.md\`. Not [far](far.md)."
+_parent_playbook linked id-hub
+_parent_playbook part id-hub
+_parent_playbook routed id-hub
+_parent_playbook by-rule parent-rule
+_parent_index top/hub=hub top/linked=linked top/part=part top/routed=routed \
+  top/by-rule=by-rule
+_assert_exit "parents: accepts playbooks with a parent" 0 "$parent_status"
+_assert_eq "parents: a named playbook leaves the index" \
+  "- Doing hub: \`top/hub.md\`" "$parent_index"
+_assert_contains "parents: the parent still tells agents to read it" \
+  'playbooks.d/top/by-rule.md' "$(<"$parent_target")"
+
+_parent_index top/linked=linked top/hub=hub
+_assert_eq "parents: the order in the manifest does not matter" \
+  "- Doing hub: \`top/hub.md\`" "$parent_index"
+
+_parent_index top/linked=linked top/by-rule=by-rule
+_assert_exit "parents: a parent that is not selected is no error" 0 "$parent_status"
+_assert_eq "parents: without its parent a playbook stays in the index" \
+  "- Doing linked: \`top/linked.md\`" "$parent_index"
+
+_parent_playbook far id-hub
+_parent_playbook silent id-hub
+_parent_index top/hub=hub other/far=far top/silent=silent
+_assert_eq "parents: a parent that does not name the route hides nothing" \
+  "- Doing hub: \`top/hub.md\`
+- Doing far: \`other/far.md\`
+- Doing silent: \`top/silent.md\`" "$parent_index"
+
+# Another file can share the end or the start of the route, and a route can stand
+# below the playbook folder.
+_parent_playbook cited id-citing
+for mention in "my-top/cited.md" "/srv/doc/top/cited.md" "top/cited.md.bak" \
+  "top/cited.mdx" "top/cited.md/part" "[x](other/cited.md)"; do
+  _parent_playbook citing '' "See $mention."
+  _parent_index top/citing=citing top/cited=cited
+  _assert_contains "parents: $mention is another file" \
+    "- Doing cited: \`top/cited.md\`" "$parent_index"
+  _parent_index citing=citing cited=cited
+  _assert_contains "parents: $mention is another file than cited.md" \
+    "- Doing cited: \`cited.md\`" "$parent_index"
+done
+for mention in "top/cited.md" "\`top/cited.md\`" "(top/cited.md)" \
+  "playbooks.d/top/cited.md" "/srv/policy/playbooks.d/top/cited.md"; do
+  _parent_playbook citing '' "See $mention."
+  _parent_index top/citing=citing top/cited=cited
+  _assert_eq "parents: $mention names the route" \
+    "- Doing citing: \`top/citing.md\`" "$parent_index"
+done
+
+_parent_playbook middle id-hub 'See [leaf](leaf.md).'
+_parent_playbook leaf id-middle
+_parent_playbook self id-self 'See [self](self.md).'
+_parent_index top/hub=hub top/middle=middle top/leaf=leaf top/self=self
+_assert_eq "parents: a parent with a parent, or itself, does not count" \
+  "- Doing hub: \`top/hub.md\`
+- Doing middle: \`top/middle.md\`
+- Doing leaf: \`top/leaf.md\`
+- Doing self: \`top/self.md\`" "$parent_index"
+
+# An identifier is looked up, never evaluated.
+# shellcheck disable=SC2016  # The expansion must stay literal.
+_parent_playbook odd 'a]b$(touch evaluated)'
+(cd "$parent_work" && _parent_index top/odd=odd && printf '%s' "$parent_index" >odd.out)
+_assert_eq "parents: an unusable identifier keeps the entry" \
+  "- Doing odd: \`top/odd.md\`" "$(<"$parent_work/odd.out")"
+_assert_path_missing "parents: an identifier is not evaluated" \
+  "$parent_work/evaluated"
+
+# An older version stops reading at the line it does not know, so the trigger
+# has to come first. Both mistakes are the author's and have no useful reading.
+printf '%s\n' '# Early' '' '<!-- agent-rule-id: id-early -->' \
+  '<!-- agent-rule-parent: id-hub -->' '<!-- agent-rule-trigger: Doing early -->' \
+  >"$parent_dir/early.md"
+_parent_index top/hub=hub top/early=early
+_assert_exit "parents: rejects a parent before the trigger" 1 "$parent_status"
+_assert_contains "parents: says where the parent belongs" \
+  'agent-rule-parent after its trigger' "$(<"$parent_work/sync.err")"
+_parent_playbook twice id-hub
+sed -i.bak 's/^\(<!-- agent-rule-parent: \).*/&\
+\1parent-rule -->/' "$parent_dir/twice.md"
+_parent_index top/hub=hub top/twice=twice
+_assert_exit "parents: rejects two parents" 1 "$parent_status"
+_assert_contains "parents: says that one parent is the limit" \
+  'at most one agent-rule-parent' "$(<"$parent_work/sync.err")"
+
 # The retired dot marker remains a supported source placeholder during the
 # migration, but it has the same exactly-once contract as the provider marker.
 sed 's/agent-rules-sync-playbook-index/dot-playbook-index/' \

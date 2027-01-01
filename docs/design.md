@@ -35,6 +35,14 @@ Keeping them separate supports an overlay-owned source without exposing that
 overlay's path as the runtime route, and it avoids asking agent-rules-sync to infer
 whether a symlink, checkout, or local filesystem source is trustworthy.
 
+A playbook may name a parent, the rule or playbook that sends agents to it, and
+so leave the index. The parent is a hint about size, never about reachability:
+when it is not selected, is itself below a parent, or does not name the route,
+the playbook is listed as if it had none. Failing instead would take every rule
+update away from a host because of one broken link, and dropping the entry would
+hide the playbook without a word. A consumer that depends on the smaller index
+checks the rendered result.
+
 The manifest order is final. The provider does not sort fragments or routes,
 because ordering is policy and therefore belongs to the caller.
 

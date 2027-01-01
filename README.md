@@ -200,6 +200,24 @@ The marker expands in place to ordered `trigger: route` entries. Playbook
 bodies are not copied into the global rule document; agents load the routed
 file only when its trigger applies.
 
+The index costs bytes in every session. A playbook that agents reach through
+another text can leave it by naming the identifier of that text, its parent, on
+the line after the trigger:
+
+```markdown
+<!-- agent-rule-id: example-detail -->
+<!-- agent-rule-trigger: When one step of the example workflow needs detail -->
+<!-- agent-rule-parent: example-playbook -->
+```
+
+The playbook leaves the index only when agents still find it. The parent must be
+a selected rule, or a selected playbook without a parent of its own, and its
+text must name the route, alone (`example/detail.md`) or below the playbook
+folder (`~/policy/playbooks.d/example/detail.md`). A playbook of the same folder
+may link to the file instead (`[detail](detail.md)`). In any other case, such as
+a parent that this manifest does not select, the entry stays in the index.
+Versions without this feature ignore the line and list every playbook.
+
 Blank lines and comments beginning with `# ` are allowed in the manifest.
 Records reject missing or extra fields, duplicate sources, identifiers,
 routes, and targets, unreadable sources, relative source or destination paths,
