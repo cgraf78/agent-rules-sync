@@ -15,7 +15,8 @@ the repository-owned ShellCheck inventory:
   read or rendered, and uninstall;
 - `check-test` covers every `check` state, the exit-status contract that
   separates drift from invalid input and usage, owner-prose tolerance,
-  prune-mode expectations, and proof that checking mutates nothing; and
+  prune-mode expectations, `render` as a preview of the published bytes, and
+  proof that neither command mutates anything; and
 - `install-test` covers symlink installation, overrides, idempotence, and
   collision safety.
 

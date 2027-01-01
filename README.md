@@ -28,12 +28,14 @@ ways:
   stays small.
 
 `agent-rules-sync check` reports drift without changing anything, for CI or a
-commit hook.
+commit hook. `agent-rules-sync render` prints the finished rules without
+publishing them.
 
 ```console
 agent-rules-sync
 agent-rules-sync --manifest /absolute/path/to/manifest.tsv
 agent-rules-sync check --manifest /absolute/path/to/manifest.tsv
+agent-rules-sync render --manifest /absolute/path/to/manifest.tsv
 agent-rules-sync uninstall
 ```
 
@@ -348,6 +350,30 @@ when the manifest, its sources, or a target cannot be validated or read, and
 `2` for invalid usage. Stdout is complete only for statuses `0` and `3`.
 Unknown future states should be treated as drift. Releases without `check`
 reject it as invalid usage with status `2` before touching anything.
+
+## Previewing the rules
+
+`render` prints to standard output what a sync with the same manifest would
+publish: the managed block with its markers, as a target without any other text
+would hold it. All targets get this same block, and a manifest for a preview need
+not name any. Text of your own around a block is not printed.
+
+It validates the manifest, its sources and the target paths and renders as a sync
+does and, like `check`, modifies nothing. It does not read the targets, the
+inventory or the lock, so a sync can still fail on those. Use it to try out a temporary manifest. A sync with one is no preview:
+it records the new targets and removes the rules from all earlier ones that the
+manifest does not name.
+
+The third line, `# manifest:`, names the manifest you pass. A preview from a
+temporary manifest therefore differs from the published block in that path, and
+in size by the difference in its length.
+
+Exit status is `0` on success, `1` when the manifest, its sources or a target path
+cannot be validated or read or the output cannot be written, and `2` for invalid
+usage.
+When the manifest selects no rules, a sync would remove the blocks, so nothing
+is printed. Releases without `render` reject it with status `2` before touching
+anything.
 
 ## Failure behavior
 
