@@ -107,6 +107,18 @@ provenance, so a different spelling of the manifest path is not drift. A distinc
 separate from "could not answer", and older releases reject the unknown
 command as usage before mutating anything, which lets consumers detect skew.
 
+## Preview without a second renderer
+
+`render` prints the block instead of publishing it. Before it existed, a consumer
+that wanted to see or measure a candidate had to sync it into temporary targets,
+with a temporary state directory; forgetting the latter made that sync remove the
+live rules as targets that are no longer named. All commands share one preparation
+step, so a preview accepts the same manifests and sources as a sync and renders the
+same text. It does not look at what the targets hold, at the inventory or at the
+lock, so the sync itself can still fail on those. The block
+keeps the path of the manifest it came from: replacing it would make the output
+differ from what a sync with that manifest writes.
+
 ## Durable state rather than cache
 
 The target inventory belongs under `XDG_STATE_HOME`, not cache, because it is

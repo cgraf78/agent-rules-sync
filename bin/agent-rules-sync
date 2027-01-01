@@ -46,13 +46,15 @@ usage() {
   cat <<'EOF'
 Usage: agent-rules-sync [--manifest FILE]
        agent-rules-sync check [--manifest FILE]
+       agent-rules-sync render [--manifest FILE]
        agent-rules-sync uninstall
 
 With no command, render and publish the selected rules. `check` changes
 nothing; it prints one `STATE<TAB>TARGET` line per selected target and exits
 0 when every managed block and mode is current, 3 when any is not, 1 on
-invalid input, and 2 on usage errors. `uninstall` removes only
-provider-owned generated blocks.
+invalid input, and 2 on usage errors. `render` changes nothing either; it
+prints the block that would be published, whatever the targets hold now.
+`uninstall` removes only provider-owned generated blocks.
 
 Manifest selection:
   --manifest FILE
@@ -64,7 +66,7 @@ their HOME defaults.
 EOF
 }
 
-# Resolve the manifest for a sync or check from its optional arguments.
+# Resolve the manifest for a sync, check, or render from its optional arguments.
 # Prints the absolute path; returns 2 for usage errors and 1 for an invalid
 # path or environment so callers keep the documented status contract.
 select_manifest() {
@@ -97,8 +99,8 @@ main() {
       }
       usage
       ;;
-    '' | --manifest | check)
-      [[ "$command" == check ]] && shift
+    '' | --manifest | check | render)
+      case "$command" in check | render) shift ;; esac
       manifest=$(select_manifest "$@")
       status=$?
       if ((status == 2)); then
@@ -106,12 +108,14 @@ main() {
         return 2
       fi
       ((status == 0)) || return "$status"
-      if [[ "$command" == check ]]; then
-        agent_rules_check "$manifest"
-      else
-        _agent_rules_install_temp_traps
-        agent_rules_sync "$manifest"
-      fi
+      case "$command" in
+        check) agent_rules_check "$manifest" ;;
+        render) agent_rules_print "$manifest" ;;
+        *)
+          _agent_rules_install_temp_traps
+          agent_rules_sync "$manifest"
+          ;;
+      esac
       ;;
     uninstall)
       [[ "$#" -eq 1 ]] || {

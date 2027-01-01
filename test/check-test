@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Read-only drift reporting: states, exit-status contract, and no mutation.
+# The read-only commands: drift states, preview, exit-status contract, and no
+# mutation.
 
 # shellcheck source=lib/clean-env.sh
 . "$(dirname "$0")/lib/clean-env.sh" || exit 1
@@ -14,7 +15,7 @@ repo_root=$(CDPATH='' cd "${BASH_SOURCE[0]%/*}/.." && pwd -P) || exit 1
 cli="$repo_root/bin/agent-rules-sync"
 work=$(_tmpdir)
 # Command output lives outside the fixture tree so the read-only snapshot
-# below covers every byte check could touch.
+# below covers every byte they could touch.
 logs=$(_tmpdir)
 home="$work/home"
 config="$work/config"
@@ -66,11 +67,19 @@ file_mode() {
   stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null
 }
 
-# List every path in the fixture tree with its type, mode, and content
-# checksum (or link target), so any write, chmod, create, or delete shows up.
+# Inode and time of the last change. A folder's time shows even a file that was
+# created and removed again.
+file_identity() {
+  stat -c '%i %y' "$1" 2>/dev/null || stat -f '%i %Fm' "$1" 2>/dev/null
+}
+
+# List every path in the fixture tree with its identity, type, mode, and content
+# checksum (or link target), so any write, chmod, create, delete, touch, or
+# replacement by an equal file shows up.
 snapshot() {
   local entry
   (cd "$work" && find . -print) | LC_ALL=C sort | while IFS= read -r entry; do
+    printf '%s ' "$(file_identity "$work/$entry")"
     if [[ -L "$work/$entry" ]]; then
       printf 'L %s %s\n' "$entry" "$(readlink "$work/$entry")"
     elif [[ -f "$work/$entry" ]]; then
@@ -83,18 +92,20 @@ snapshot() {
 }
 
 # Run the CLI against the fixture roots, leaving stdout, stderr, and the exit
-# status in files and $status for the assertions that follow. Every `check`
-# run is also proven read-only against a full fixture snapshot.
+# status in files and $status for the assertions that follow. Every `check` and
+# `render` run is also proven read-only against a full fixture snapshot.
 run() {
   local before=''
-  [[ "${1:-}" == check ]] && before=$(snapshot)
+  case "${1:-}" in check | render) before=$(snapshot) ;; esac
   HOME="$home" XDG_CONFIG_HOME="$config" XDG_STATE_HOME="$state" \
     "$cli" "$@" >"$logs/run.out" 2>"$logs/run.err"
   status=$?
-  if [[ "${1:-}" == check ]]; then
-    _assert_eq "read-only: check $* leaves the fixture untouched" \
-      "$before" "$(snapshot)"
-  fi
+  case "${1:-}" in
+    check | render)
+      _assert_eq "read-only: $* leaves the fixture untouched" \
+        "$before" "$(snapshot)"
+      ;;
+  esac
 }
 
 sync_ok() {
@@ -394,5 +405,103 @@ EOF
 run check --manifest "$work/none.tsv"
 _assert_exit "no targets: check succeeds" 0 "$status"
 _assert_eq "no targets: check reports nothing" "" "$(<"$logs/run.out")"
+
+# --- render prints what a sync would publish, and changes nothing. ---
+
+run render --manifest "$work/none.tsv"
+_assert_exit "render: a manifest needs no target" 0 "$status"
+_assert_contains "render: the rules are printed" "checked rule" "$(<"$logs/run.out")"
+
+sync_ok "before previews"
+printf 'Prose of the owner.\n' >>"$second"
+run render --manifest "$manifest"
+_assert_exit "render: succeeds" 0 "$status"
+_assert_eq "render: nothing goes to stderr" "" "$(<"$logs/run.err")"
+# These targets also hold text of their owner by now.
+for target in "$claude" "$first" "$second"; do
+  sed -n '/^# agent-rules-sync:aggregate begin$/,/^# agent-rules-sync:aggregate end$/p' \
+    "$target" >"$logs/block"
+  _assert_same_file "render: the output is the block in ${target#"$work/"}, byte for byte" \
+    "$logs/block" "$logs/run.out"
+done
+_assert_not_contains "render: the owner's text is not printed" \
+  "Prose of the owner" "$(<"$logs/run.out")"
+
+# The case that a sync would get wrong: with the live state directory, another
+# manifest takes the rules away from every target it does not name.
+sed 's/^checked rule$/candidate rule/' "$rules/000-main.md" >"$work/candidate.md"
+cat >"$work/temporary.tsv" <<EOF
+version	agent-rules-sync-manifest-v1
+rule-root	$work
+playbook-root	$playbooks
+rule	$work/candidate.md
+playbook	git/flow.md	$playbooks/git/flow.md
+target-file	$out/preview/AGENTS.md
+EOF
+run render --manifest "$work/temporary.tsv"
+_assert_exit "render: a temporary manifest succeeds" 0 "$status"
+_assert_contains "render: a temporary manifest gives its own rules" \
+  "candidate rule" "$(<"$logs/run.out")"
+_assert_eq "render: the third line names the manifest that was passed" \
+  "# manifest: $work/temporary.tsv" "$(sed -n 3p "$logs/run.out")"
+_assert_file_exists "render: the live targets stay" "$first"
+cp "$logs/run.out" "$logs/preview.out"
+
+# A live sync must not notice a preview, nor a preview a live sync.
+mkdir -p "$state/agent-rules-sync/lock"
+printf '%s\n' "$$" >"$state/agent-rules-sync/lock/pid"
+run --manifest "$manifest"
+_assert_exit "render: setup: the lock is held" 1 "$status"
+run render --manifest "$work/temporary.tsv"
+_assert_exit "render: works while a sync holds the lock" 0 "$status"
+rm -r "$state/agent-rules-sync/lock"
+
+# What a sync refuses for a single target is no fault of the rules.
+printf '# agent-rules-sync:aggregate begin\n' >"$out/broken.md"
+sed "s#^target-file	.*#target-file	$out/broken.md#" "$work/temporary.tsv" >"$work/broken.tsv"
+run render --manifest "$work/broken.tsv"
+_assert_exit "render: a malformed target does not matter" 0 "$status"
+rm "$out/broken.md"
+
+# An invalid manifest is refused as check refuses it, and nothing is printed.
+for invalid in "$work/dup.tsv" "$work/collide.tsv" "$work/absent.tsv" relative.tsv; do
+  run check --manifest "$invalid"
+  check_result="$status $(<"$logs/run.err")"
+  run render --manifest "$invalid"
+  _assert_eq "render: ${invalid##*/} is refused like in check" \
+    "$check_result" "$status $(<"$logs/run.err")"
+  _assert_exit "render: ${invalid##*/} is invalid input" 1 "$status"
+  _assert_eq "render: ${invalid##*/} prints nothing" "" "$(<"$logs/run.out")"
+done
+for usage in unexpected --manifest '--manifests x' "--manifest $manifest extra"; do
+  # shellcheck disable=SC2086 # the case is a list of arguments
+  run render $usage
+  _assert_exit "render: '$usage' is a usage error" 2 "$status"
+done
+AGENT_RULES_SYNC_MANIFEST="$work/temporary.tsv" run render
+_assert_same_file "render: AGENT_RULES_SYNC_MANIFEST selects the manifest" \
+  "$logs/preview.out" "$logs/run.out"
+run render --manifest "$work/empty.tsv"
+_assert_exit "render: a manifest without rules succeeds" 0 "$status"
+_assert_eq "render: a manifest without rules prints nothing" "" "$(<"$logs/run.out")"
+if [[ -c /dev/full ]]; then
+  HOME="$home" XDG_CONFIG_HOME="$config" XDG_STATE_HOME="$state" \
+    "$cli" render --manifest "$manifest" >/dev/full 2>"$logs/run.err"
+  _assert_exit "render: output that cannot be written is an error" 1 "$?"
+  _assert_contains "render: the error says what failed" \
+    "cannot print the rules" "$(<"$logs/run.err")"
+fi
+
+# On a home that never saw a sync, a preview leaves no trace either, and a later
+# sync publishes exactly what it showed.
+home="$work/new-home" config="$work/new-config" state="$work/new-state"
+mkdir -p "$home"
+run render --manifest "$work/temporary.tsv"
+_assert_path_missing "render: no state directory appears" "$state"
+_assert_path_missing "render: no target appears" "$out/preview"
+run --manifest "$work/temporary.tsv"
+_assert_exit "render: setup: the previewed rules are published" 0 "$status"
+_assert_same_file "render: a sync publishes exactly the previewed bytes" \
+  "$logs/preview.out" "$out/preview/AGENTS.md"
 
 _test_summary

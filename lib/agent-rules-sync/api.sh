@@ -55,13 +55,20 @@ _agent_rules_sync_locked() {
   _agent_rules_consume_legacy_state || return 1
 }
 
-agent_rules_sync() {
-  local manifest="$1" status
+# Everything that comes before the first write: validate the manifest and its
+# sources, render, and resolve the targets. Every command that answers what a
+# sync would do runs exactly this, so none can accept or render anything else.
+_agent_rules_prepare() {
   _agent_rules_validate_runtime_paths || return 1
-  _agent_rules_parse_manifest "$manifest" || return 1
+  _agent_rules_parse_manifest "$1" || return 1
   _agent_rules_render || return 1
   _agent_rules_collect_targets || return 1
   _agent_rules_validate_target_collisions || return 1
+}
+
+agent_rules_sync() {
+  local status
+  _agent_rules_prepare "$1" || return 1
   _agent_rules_acquire_lock || return 1
   _agent_rules_sync_locked
   status=$?
@@ -76,20 +83,15 @@ agent_rules_sync() {
 _AGENT_RULES_CHECK_DRIFT_STATUS=3
 
 # Report, without mutating anything, whether each selected destination holds
-# exactly the block a sync with this manifest would publish. Validation runs
-# the same parse, render, and collision path as sync so a manifest that sync
-# would reject is an error here too, never a misleading drift report.
+# exactly the block a sync with this manifest would publish. A manifest that
+# sync would reject is an error here too, never a misleading drift report.
 #
 # No lock is taken: check writes nothing, and a concurrent sync can only make
 # this snapshot transiently stale. Previously selected targets that a sync
 # would prune are not reported; the selected set is the consumer's contract.
 agent_rules_check() {
-  local manifest="$1" block='' target drift=0
-  _agent_rules_validate_runtime_paths || return 1
-  _agent_rules_parse_manifest "$manifest" || return 1
-  _agent_rules_render || return 1
-  _agent_rules_collect_targets || return 1
-  _agent_rules_validate_target_collisions || return 1
+  local block='' target drift=0
+  _agent_rules_prepare "$1" || return 1
 
   if ((${#_AGENT_RULES_RULE_FILES[@]} > 0)); then
     block=$(_agent_rules_managed_block) || return 1
@@ -100,6 +102,24 @@ agent_rules_check() {
     [[ "$REPLY" == current ]] || drift=1
   done
   ((drift == 0)) || return "$_AGENT_RULES_CHECK_DRIFT_STATUS"
+}
+
+# Print the block that a sync with this manifest would publish, and change
+# nothing. All targets get this one block; the text around it is the owner's and
+# is neither read nor printed. Without rules a sync would remove the block, so
+# there is nothing to print.
+#
+# No lock is taken, for the same reason as in check. In particular the recorded
+# targets are not read: a sync with another manifest would prune them.
+agent_rules_print() {
+  local block
+  _agent_rules_prepare "$1" || return 1
+  ((${#_AGENT_RULES_RULE_FILES[@]} > 0)) || return 0
+  block=$(_agent_rules_managed_block) || return 1
+  printf '%s\n' "$block" || {
+    _agent_rules_error "cannot print the rules"
+    return 1
+  }
 }
 
 _agent_rules_uninstall_locked() {

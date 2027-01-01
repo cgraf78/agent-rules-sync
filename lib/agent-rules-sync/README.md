@@ -10,7 +10,7 @@ These modules are private implementation details behind `bin/agent-rules-sync`:
 - `targets.sh` expands explicit and installed public agents;
 - `lock.sh` enforces one reconciliation writer without requiring `flock`;
 - `migration.sh` owns durable target state and exact legacy takeover; and
-- `api.sh` sequences sync, check, and uninstall only after validation
+- `api.sh` sequences sync, check, render, and uninstall only after validation
   succeeds.
 
 The files are sourceable Bash libraries, not independent commands. They return

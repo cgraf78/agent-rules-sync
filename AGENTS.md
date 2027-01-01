@@ -13,7 +13,7 @@ README.
 
 - `bin/agent-rules-sync` is the only public command.
 - `lib/agent-rules-sync/` is private and version-coupled to the launcher:
-  `api.sh` (sync/check/uninstall sequencing), `manifest.sh` (parse and
+  `api.sh` (sync/check/render/uninstall sequencing), `manifest.sh` (parse and
   validate), `render.sh`, `targets.sh` (built-in target table), `managed.sh`
   (block ownership), `lock.sh` (single-writer lock), `migration.sh` (target state
   and dot-era takeover), `paths.sh`, and `temp.sh`. See its `README.md`.
@@ -27,7 +27,8 @@ README.
 - Validation and rendering finish before any destination is modified.
 - Text outside `# agent-rules-sync:aggregate begin/end` is preserved.
 - Targets are written atomically with mode `0600`.
-- `check` mutates nothing: no target, parent directory, lock, or state.
+- `check` and `render` mutate nothing: no target, parent directory, lock, or
+  state.
 - Exit codes: 0 ok, 1 invalid input or IO error, 2 usage, 3 drift (`check`
   only).
 - Bash 4.0+ (associative arrays).
