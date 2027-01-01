@@ -9,7 +9,10 @@ _AGENT_RULES_RULE_FILES=()
 _AGENT_RULES_RULE_CONTENTS=()
 _AGENT_RULES_PLAYBOOK_ROUTES=()
 _AGENT_RULES_PLAYBOOK_FILES=()
+_AGENT_RULES_PLAYBOOK_CONTENTS=()
 _AGENT_RULES_PLAYBOOK_TRIGGERS=()
+_AGENT_RULES_PLAYBOOK_PARENTS=()
+_AGENT_RULES_PLAYBOOK_LISTED=()
 _AGENT_RULES_TARGET_IDS=()
 _AGENT_RULES_CUSTOM_TARGETS=()
 declare -A _AGENT_RULES_RULE_SEEN=()
@@ -27,7 +30,10 @@ _agent_rules_manifest_reset() {
   _AGENT_RULES_RULE_CONTENTS=()
   _AGENT_RULES_PLAYBOOK_ROUTES=()
   _AGENT_RULES_PLAYBOOK_FILES=()
+  _AGENT_RULES_PLAYBOOK_CONTENTS=()
   _AGENT_RULES_PLAYBOOK_TRIGGERS=()
+  _AGENT_RULES_PLAYBOOK_PARENTS=()
+  _AGENT_RULES_PLAYBOOK_LISTED=()
   _AGENT_RULES_TARGET_IDS=()
   _AGENT_RULES_CUSTOM_TARGETS=()
   _AGENT_RULES_RULE_SEEN=()
@@ -112,8 +118,11 @@ _agent_rules_register_ids() {
   fi
 }
 
-_agent_rules_playbook_trigger() {
-  local file="$1" content="$2" line trigger='' count=0 title_seen=0 metadata_seen=0
+# Set REPLY_FIRST to a playbook's trigger and REPLY_SECOND to the identifier of
+# its parent, or to nothing when it names none.
+_agent_rules_playbook_metadata() {
+  local file="$1" content="$2" line trigger='' parent='' count=0 parents=0
+  local title_seen=0 metadata_seen=0
   # Only leading metadata is authoritative routing configuration. Accept one
   # conventional Markdown title before it, then stop at body content so prose,
   # examples, or quoted metadata cannot silently redefine the playbook trigger.
@@ -137,15 +146,31 @@ _agent_rules_playbook_trigger() {
         trigger=${trigger%' -->'}
         count=$((count + 1))
         ;;
+      '<!-- agent-rule-parent: '*' -->')
+        # A version that does not know this line stops reading at it. It must
+        # have seen the trigger by then, or it would reject the whole manifest.
+        if ((count == 0)); then
+          _agent_rules_error "$file must name its agent-rule-parent after its trigger"
+          return 1
+        fi
+        parent=${line#'<!-- agent-rule-parent: '}
+        parent=${parent%' -->'}
+        parents=$((parents + 1))
+        ;;
       *) break ;;
     esac
   done
+  if ((parents > 1)); then
+    _agent_rules_error "$file must contain at most one agent-rule-parent"
+    return 1
+  fi
   if [[ "$count" -ne 1 || -z "$trigger" ]]; then
     _agent_rules_error \
       "$file must contain exactly one agent-rule-trigger in its leading metadata"
     return 1
   fi
-  REPLY="$trigger"
+  REPLY_FIRST="$trigger"
+  REPLY_SECOND="$parent"
 }
 
 _agent_rules_validate_playbook_route() {
@@ -220,7 +245,7 @@ _agent_rules_add_rule() {
 }
 
 _agent_rules_add_playbook() {
-  local route="$1" source="$2" content trigger
+  local route="$1" source="$2" content
   _agent_rules_validate_playbook_route "$route" || return 1
   _agent_rules_readable_source playbook "$source" || return 1
   if [[ -n "${_AGENT_RULES_PLAYBOOK_ROUTE_SEEN[$route]+x}" ]]; then
@@ -236,13 +261,64 @@ _agent_rules_add_playbook() {
     return 1
   }
   _agent_rules_register_ids "$source" "$content" || return 1
-  _agent_rules_playbook_trigger "$source" "$content" || return 1
-  trigger="$REPLY"
+  _agent_rules_playbook_metadata "$source" "$content" || return 1
   _AGENT_RULES_PLAYBOOK_ROUTE_SEEN["$route"]=1
   _AGENT_RULES_PLAYBOOK_SOURCE_SEEN["$source"]=1
   _AGENT_RULES_PLAYBOOK_ROUTES+=("$route")
   _AGENT_RULES_PLAYBOOK_FILES+=("$source")
-  _AGENT_RULES_PLAYBOOK_TRIGGERS+=("$trigger")
+  _AGENT_RULES_PLAYBOOK_CONTENTS+=("$content")
+  _AGENT_RULES_PLAYBOOK_TRIGGERS+=("$REPLY_FIRST")
+  _AGENT_RULES_PLAYBOOK_PARENTS+=("$REPLY_SECOND")
+}
+
+# Report whether a text tells its reader to open a playbook: it names the route,
+# alone or below the playbook folder, or it is a playbook of the same folder and
+# links to the file. A path that only contains the route is another file, such as
+# `doc/git/flow.md` or `git/flow.md.bak` for `git/flow.md`.
+#
+# Args: $1 = text, $2 = the text's own route, empty for a rule, $3 = route
+_agent_rules_names_route() {
+  local content="$1" from="$2" route="$3" file="${3##*/}"
+  local root="${_AGENT_RULES_PLAYBOOK_ROOT%/}"
+  root="${root##*/}"
+  # The route is a whole path, or follows the playbook folder in one. A full stop
+  # may end the sentence after it, but not go on into a longer name.
+  local start='(^|[^A-Za-z0-9._/-])' below='(^|[^A-Za-z0-9._-])'
+  local end='($|[^A-Za-z0-9._/-]|[.]($|[^A-Za-z0-9._/-]))'
+  if [[ "$content" =~ $start"$route"$end || "$content" =~ $below"$root/$route"$end ]]; then
+    return 0
+  fi
+  [[ -n "$from" && "${from%"${from##*/}"}" == "${route%"$file"}" ]] || return 1
+  [[ "$content" == *"]($file)"* || "$content" == *"]($file#"* ]]
+}
+
+# Decide which playbooks the index lists. One leaves it only for a parent that
+# every agent reaches without it: a selected rule, or a selected playbook that
+# has no parent of its own, whose text names the route. In any other case the
+# playbook keeps its line, so a parent that is missing on this host, or no
+# longer names it, costs some bytes and never hides the playbook.
+_agent_rules_list_playbooks() {
+  local i parent source
+  local -A content=() route=() nested=()
+  for i in "${!_AGENT_RULES_RULE_FILES[@]}"; do
+    content["${_AGENT_RULES_RULE_FILES[$i]}"]="${_AGENT_RULES_RULE_CONTENTS[$i]}"
+  done
+  for i in "${!_AGENT_RULES_PLAYBOOK_ROUTES[@]}"; do
+    source="${_AGENT_RULES_PLAYBOOK_FILES[$i]}"
+    content["$source"]="${_AGENT_RULES_PLAYBOOK_CONTENTS[$i]}"
+    route["$source"]="${_AGENT_RULES_PLAYBOOK_ROUTES[$i]}"
+    [[ -z "${_AGENT_RULES_PLAYBOOK_PARENTS[$i]}" ]] || nested["$source"]=1
+  done
+  for i in "${!_AGENT_RULES_PLAYBOOK_ROUTES[@]}"; do
+    _AGENT_RULES_PLAYBOOK_LISTED[i]=1
+    parent="${_AGENT_RULES_PLAYBOOK_PARENTS[$i]}"
+    [[ -n "$parent" ]] || continue
+    source="${_AGENT_RULES_ID_SOURCE[$parent]-}"
+    [[ -n "$source" && -z "${nested[$source]-}" ]] || continue
+    _agent_rules_names_route "${content[$source]}" "${route[$source]-}" \
+      "${_AGENT_RULES_PLAYBOOK_ROUTES[$i]}" || continue
+    _AGENT_RULES_PLAYBOOK_LISTED[i]=0
+  done
 }
 
 _agent_rules_add_target_id() {
@@ -403,5 +479,6 @@ _agent_rules_parse_manifest() {
     _agent_rules_error "manifest has no playbook-root record"
     return 1
   }
-  _agent_rules_validate_playbook_index
+  _agent_rules_validate_playbook_index || return 1
+  _agent_rules_list_playbooks
 }

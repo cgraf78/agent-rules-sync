@@ -9,6 +9,7 @@ _AGENT_RULES_RENDERED_BODY=''
 _agent_rules_playbook_index() {
   local index='' i line
   for i in "${!_AGENT_RULES_PLAYBOOK_ROUTES[@]}"; do
+    ((_AGENT_RULES_PLAYBOOK_LISTED[i])) || continue
     line="- ${_AGENT_RULES_PLAYBOOK_TRIGGERS[$i]}: \`${_AGENT_RULES_PLAYBOOK_ROUTES[$i]}\`"
     if [[ -n "$index" ]]; then
       index+=$'\n'"$line"
